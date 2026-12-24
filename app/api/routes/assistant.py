@@ -6,7 +6,9 @@ import json
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
+from google.genai.errors import APIError
 
+from app.core.config import settings
 from app.models.schemas import (
     QARequest, QAResponse, Citation,
     CompareRequest, CompareResponse,
@@ -102,6 +104,20 @@ def _sse(event: str, data) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
+def _explain(error: Exception) -> str:
+    """A message the user can act on. Full details stay in the server log."""
+    code = error.code if isinstance(error, APIError) else None
+    if code == 429:
+        return "The Gemini usage limit has been reached. Wait a minute and try again."
+    if code in (500, 503, 504):
+        return "Gemini is busy right now. Please try again in a moment."
+    if code == 404:
+        return "The configured Gemini model is not available. Change GEMINI_MODEL in .env and restart the API."
+    if code in (400, 401, 403):
+        return "Gemini rejected the request. Check GEMINI_API_KEY in .env and restart the API."
+    return "The answer could not be completed. Please try again."
+
+
 @router.post("/ask/stream", summary="Ask a question and stream the answer")
 def ask_question_stream(request: QARequest):
     """
@@ -123,12 +139,12 @@ def ask_question_stream(request: QARequest):
     history = conversation_memory.get_context_for_llm(session_id)
 
     try:
-        chunks = rag_pipeline.semantic_search(request.question, doc_ids, top_k=5)
+        chunks = rag_pipeline.semantic_search(request.question, doc_ids, top_k=settings.TOP_K_RESULTS)
     except Exception as e:
         logger.error(f"Semantic search failed, using keyword search: {e}")
         chunks = []
     if not chunks:
-        chunks = rag_pipeline.keyword_search(request.question, doc_ids, top_k=5)
+        chunks = rag_pipeline.keyword_search(request.question, doc_ids, top_k=settings.TOP_K_RESULTS)
 
     sources = []
     for i, chunk in enumerate(chunks, start=1):
@@ -155,7 +171,7 @@ def ask_question_stream(request: QARequest):
         except Exception as e:
             # Headers are already sent, so report the failure inside the stream.
             logger.error(f"Streaming answer failed: {e}")
-            yield _sse("error", "The answer could not be completed. Please try again.")
+            yield _sse("error", _explain(e))
             return
 
         # Save the turn only when the full answer was produced.

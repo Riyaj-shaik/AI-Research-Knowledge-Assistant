@@ -124,11 +124,11 @@ Set `VITE_API_URL` when building if the API is hosted on another address.
 | Variable | Default | Description |
 |---|---|---|
 | `GEMINI_API_KEY` | — | **Required.** Google Gemini API key |
-| `GEMINI_MODEL` | `models/gemini-2.5-flash` | LLM model for generation |
+| `GEMINI_MODEL` | `models/gemini-3.5-flash-lite` | LLM model for generation |
 | `EMBEDDING_MODEL` | `models/gemini-embedding-001` | Embedding model |
 | `CHUNK_SIZE` | `800` | Characters per document chunk |
 | `CHUNK_OVERLAP` | `100` | Overlap between adjacent chunks |
-| `TOP_K_RESULTS` | `5` | Number of chunks retrieved per query |
+| `TOP_K_RESULTS` | `10` | Number of chunks retrieved per query |
 | `MAX_FILE_SIZE_MB` | `50` | Maximum PDF upload size |
 | `LOG_LEVEL` | `INFO` | Logging verbosity |
 

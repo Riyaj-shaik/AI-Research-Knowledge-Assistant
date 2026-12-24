@@ -7,6 +7,7 @@ import json
 
 import pytest
 from fastapi.testclient import TestClient
+from google.genai.errors import APIError
 
 from app.api.routes import assistant, documents
 from app.services.conversation_memory import conversation_memory
@@ -102,3 +103,16 @@ def test_pdf_file_is_served_inline(monkeypatch, tmp_path):
     assert response.headers["content-type"] == "application/pdf"
     assert response.headers["content-disposition"].startswith("inline")
     assert client.get("/documents/nope/file").status_code == 404
+
+
+@pytest.mark.parametrize("code, expected", [(429, "usage limit"), (503, "busy"), (404, "GEMINI_MODEL"), (403, "GEMINI_API_KEY")])
+def test_gemini_errors_are_explained(monkeypatch, code, expected):
+    def failing(*args):
+        raise APIError(code, {"error": {"message": "internal detail", "status": "X"}})
+        yield
+
+    monkeypatch.setattr(assistant.ai_service, "stream_answer", failing)
+    response, events = ask(question="Notice period?")
+    assert events[-1][0] == "error"
+    assert expected in events[-1][1]
+    assert "internal detail" not in response.text

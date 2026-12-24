@@ -11,7 +11,7 @@ load_dotenv()
 class Settings:
     # ── Gemini ────────────────────────────────────────────────────────────────
     GEMINI_API_KEY: str        = os.getenv("GEMINI_API_KEY", "")
-    GEMINI_MODEL: str          = os.getenv("GEMINI_MODEL", "models/gemini-2.5-flash")
+    GEMINI_MODEL: str          = os.getenv("GEMINI_MODEL", "models/gemini-3.5-flash-lite")
     EMBEDDING_MODEL: str       = os.getenv("EMBEDDING_MODEL", "models/gemini-embedding-001")
 
     # ── Storage ───────────────────────────────────────────────────────────────
@@ -24,7 +24,7 @@ class Settings:
     # ── Processing ────────────────────────────────────────────────────────────
     CHUNK_SIZE: int            = int(os.getenv("CHUNK_SIZE", 800))
     CHUNK_OVERLAP: int         = int(os.getenv("CHUNK_OVERLAP", 100))
-    TOP_K_RESULTS: int         = int(os.getenv("TOP_K_RESULTS", 5))
+    TOP_K_RESULTS: int         = int(os.getenv("TOP_K_RESULTS", 10))
     MAX_FILE_SIZE_MB: int      = int(os.getenv("MAX_FILE_SIZE_MB", 50))
 
     # ── ML Classification ─────────────────────────────────────────────────────
