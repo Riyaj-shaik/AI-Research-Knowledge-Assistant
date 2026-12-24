@@ -8,6 +8,7 @@ from datetime import datetime
 from typing import Optional
 
 from fastapi import APIRouter, UploadFile, File, HTTPException, BackgroundTasks
+from fastapi.responses import FileResponse
 
 from app.core.config import settings
 from app.core.logging import logger
@@ -114,6 +115,20 @@ async def get_document(doc_id: str):
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found.")
     return DocumentMetadata(**doc)
+
+
+@router.get("/{doc_id}/file", summary="Open the original PDF")
+async def get_document_file(doc_id: str):
+    doc = document_store.get(doc_id)
+    filepath = os.path.join(settings.UPLOAD_DIR, f"{doc_id}.pdf")
+    if not doc or not os.path.exists(filepath):
+        raise HTTPException(status_code=404, detail="Document not found.")
+    return FileResponse(
+        filepath,
+        media_type="application/pdf",
+        filename=doc["doc_name"],
+        content_disposition_type="inline",
+    )
 
 
 @router.delete("/{doc_id}", response_model=DeleteResponse, summary="Delete a document")

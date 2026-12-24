@@ -1,11 +1,14 @@
-fastapi==0.110.0
+fastapi==0.110.3
 uvicorn[standard]==0.27.0
 python-multipart==0.0.9
-pydantic==2.6.0
-google-genai>=1.0.0
-langchain-text-splitters==0.0.1
+pydantic==2.10.6
+google-genai==1.46.0
+langchain-text-splitters==0.3.8
 pypdf==3.17.4
-faiss-cpu==1.7.4
+# Older Windows builds of FAISS crash when loaded together with PyTorch
+faiss-cpu==1.13.2
 numpy==1.26.4
-tensorflow-cpu==2.15.0
+# CPU-only PyTorch: the default Linux build adds several GB of GPU libraries
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.5.1
 python-dotenv==1.0.0
