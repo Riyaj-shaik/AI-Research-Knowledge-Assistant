@@ -34,7 +34,7 @@ def process_document_background(doc_id: str, filepath: str, doc_name: str):
         chunks = rag_pipeline.chunk_pages(pages)
 
         # 3. Embed & index
-        total_chunks = rag_pipeline.build_index(doc_id, chunks)
+        total_chunks = rag_pipeline.build_index(doc_id, chunks, doc_name)
 
         # 4. Classify (if model is trained)
         category = None

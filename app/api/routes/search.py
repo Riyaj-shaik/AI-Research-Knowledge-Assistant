@@ -28,8 +28,8 @@ async def search(request: SearchRequest):
     Search documents using semantic, keyword, or hybrid strategy.
 
     - **semantic**: Uses vector embeddings + cosine similarity (best for conceptual queries)
-    - **keyword**: Uses word frequency matching (best for exact term lookup)
-    - **hybrid**: Combines both strategies (0.7 semantic + 0.3 keyword weight)
+    - **keyword**: Uses BM25 word ranking (best for exact term lookup)
+    - **hybrid**: Combines both strategies (0.7 semantic + 0.3 keyword weight), as used by /assistant/ask
     """
     if not request.query.strip():
         raise HTTPException(status_code=400, detail="Query cannot be empty.")

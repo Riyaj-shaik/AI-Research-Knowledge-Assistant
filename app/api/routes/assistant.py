@@ -37,6 +37,15 @@ def _get_ready_doc_ids(requested_ids=None):
     return [d["doc_id"] for d in document_store.all() if d["processing_status"] == "ready"]
 
 
+def _retrieve(question: str, doc_ids):
+    """Find passages for a question. Uses exact words alone if embeddings are unavailable."""
+    try:
+        return rag_pipeline.hybrid_search(question, doc_ids, top_k=settings.TOP_K_RESULTS)
+    except Exception as e:
+        logger.error(f"Hybrid search failed, using keyword search: {e}")
+        return rag_pipeline.keyword_search(question, doc_ids, top_k=settings.TOP_K_RESULTS)
+
+
 # ── Question Answering ────────────────────────────────────────────────────────
 
 @router.post("/ask", response_model=QAResponse, summary="Ask a question")
@@ -55,10 +64,7 @@ async def ask_question(request: QARequest):
     session_id = request.session_id or "default"
     history    = conversation_memory.get_context_for_llm(session_id)
 
-    # Retrieve relevant chunks
-    chunks = rag_pipeline.semantic_search(request.question, doc_ids, top_k=5)
-    if not chunks:
-        chunks = rag_pipeline.keyword_search(request.question, doc_ids, top_k=5)
+    chunks = _retrieve(request.question, doc_ids)
 
     # Enrich chunks with doc names
     for chunk in chunks:
@@ -138,14 +144,7 @@ def ask_question_stream(request: QARequest):
     session_id = request.session_id or "default"
     history = conversation_memory.get_context_for_llm(session_id)
 
-    try:
-        chunks = rag_pipeline.semantic_search(request.question, doc_ids, top_k=settings.TOP_K_RESULTS)
-    except Exception as e:
-        logger.error(f"Semantic search failed, using keyword search: {e}")
-        chunks = []
-    if not chunks:
-        chunks = rag_pipeline.keyword_search(request.question, doc_ids, top_k=settings.TOP_K_RESULTS)
-
+    chunks = _retrieve(request.question, doc_ids)
     sources = []
     for i, chunk in enumerate(chunks, start=1):
         doc = document_store.get(chunk["doc_id"])

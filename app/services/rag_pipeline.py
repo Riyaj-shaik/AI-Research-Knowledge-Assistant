@@ -6,6 +6,7 @@ Also handles semantic search and keyword search across FAISS indexes.
 import os
 import json
 import re
+import time
 import numpy as np
 from typing import List, Dict, Optional
 
@@ -13,9 +14,17 @@ import faiss
 from pypdf import PdfReader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from google import genai
+from google.genai import types
+from google.genai.errors import APIError
 
 from app.core.config import settings
 from app.core.logging import logger
+from app.services.bm25 import bm25_scores
+
+EMBED_BATCH = 25
+EMBED_ATTEMPTS = 5
+EMBED_WAIT_SECONDS = 20
+SEMANTIC_WEIGHT = 0.7
 
 
 class RAGPipeline:
@@ -75,36 +84,50 @@ class RAGPipeline:
 
     # ── Embedding ─────────────────────────────────────────────────────────────
 
+    def _embed(self, texts: List[str], task_type: str) -> List[List[float]]:
+        """Embed up to EMBED_BATCH texts, waiting when the per-minute limit is reached."""
+        for attempt in range(EMBED_ATTEMPTS):
+            try:
+                response = self.client.models.embed_content(
+                    model=settings.EMBEDDING_MODEL,
+                    contents=texts,
+                    config=types.EmbedContentConfig(task_type=task_type),
+                )
+                return [e.values for e in response.embeddings]
+            except APIError as e:
+                if e.code != 429 or attempt == EMBED_ATTEMPTS - 1:
+                    raise
+                logger.warning(f"Embedding limit reached, waiting {EMBED_WAIT_SECONDS}s")
+                time.sleep(EMBED_WAIT_SECONDS)
+
     def get_embedding(self, text: str) -> List[float]:
+        """Embed a question. Fails at once on a limit, so that search can use keywords instead."""
         response = self.client.models.embed_content(
             model=settings.EMBEDDING_MODEL,
-            contents=text
+            contents=text,
+            config=types.EmbedContentConfig(task_type="RETRIEVAL_QUERY"),
         )
-        if hasattr(response, 'embeddings'):
-            return response.embeddings[0].values
-        elif hasattr(response, 'embedding'):
-            return response.embedding.values
-        raise ValueError("Unexpected embedding response format")
+        return response.embeddings[0].values
 
     def get_embeddings_batch(self, texts: List[str]) -> List[List[float]]:
-        """Embed a list of texts one by one (Gemini free tier has no batch endpoint)."""
+        """Embed document passages."""
         embeddings = []
-        for i, text in enumerate(texts):
-            emb = self.get_embedding(text)
-            embeddings.append(emb)
-            if (i + 1) % 10 == 0:
-                logger.info(f"  Embedded {i+1}/{len(texts)} chunks...")
+        for i in range(0, len(texts), EMBED_BATCH):
+            embeddings.extend(self._embed(texts[i:i + EMBED_BATCH], "RETRIEVAL_DOCUMENT"))
         return embeddings
 
     # ── Indexing ──────────────────────────────────────────────────────────────
 
-    def build_index(self, doc_id: str, chunks: List[Dict]) -> int:
+    def build_index(self, doc_id: str, chunks: List[Dict], doc_name: str = "") -> int:
         """
         Embed all chunks and build a FAISS index for a single document.
+        The document name is embedded with each chunk, so that a passage such as a
+        name and address at the top of a page is understood in context.
         Saves index + metadata to disk.
         Returns number of chunks indexed.
         """
-        texts = [c["text"] for c in chunks]
+        title = os.path.splitext(doc_name)[0].replace("_", " ")
+        texts = [f"{title}\n{c['text']}" if title else c["text"] for c in chunks]
         embeddings = self.get_embeddings_batch(texts)
 
         vectors = np.array(embeddings, dtype="float32")
@@ -142,99 +165,64 @@ class RAGPipeline:
             chunks = json.load(f)
         return index, chunks
 
-    def semantic_search(
-        self,
-        query: str,
-        doc_ids: List[str],
-        top_k: int = 5
-    ) -> List[Dict]:
-        """
-        Search across one or more document indexes using cosine similarity.
-        Returns ranked list of chunk hits.
-        """
+    def _semantic_scores(self, query: str, doc_ids: List[str]) -> List[Dict]:
+        """Every chunk with its cosine similarity to the query."""
         query_vec = np.array([self.get_embedding(query)], dtype="float32")
         faiss.normalize_L2(query_vec)
 
-        all_results = []
+        hits = []
         for doc_id in doc_ids:
             index, chunks = self._load_index(doc_id)
             if index is None or index.ntotal == 0:
                 continue
-            k = min(top_k, index.ntotal)
-            scores, indices = index.search(query_vec, k)
-            for score, idx in zip(scores[0], indices[0]):
-                if idx == -1:
-                    continue
-                chunk = chunks[idx]
-                all_results.append({
-                    "doc_id": doc_id,
-                    "page_number": chunk["page"],
-                    "chunk_index": chunk["chunk_index"],
-                    "text": chunk["text"],
-                    "score": float(score)
-                })
+            scores, indices = index.search(query_vec, index.ntotal)
+            hits += [self._hit(doc_id, chunks[i], score) for score, i in zip(scores[0], indices[0]) if i != -1]
+        return hits
 
-        all_results.sort(key=lambda x: x["score"], reverse=True)
-        return all_results[:top_k]
+    @staticmethod
+    def _hit(doc_id: str, chunk: Dict, score: float) -> Dict:
+        return {
+            "doc_id": doc_id,
+            "page_number": chunk["page"],
+            "chunk_index": chunk["chunk_index"],
+            "text": chunk["text"],
+            "score": float(score),
+        }
 
-    def keyword_search(
-        self,
-        query: str,
-        doc_ids: List[str],
-        top_k: int = 5
-    ) -> List[Dict]:
+    @staticmethod
+    def _top(hits: List[Dict], top_k: int) -> List[Dict]:
+        return sorted(hits, key=lambda h: h["score"], reverse=True)[:top_k]
+
+    def semantic_search(self, query: str, doc_ids: List[str], top_k: int = 5) -> List[Dict]:
+        """Rank chunks by meaning."""
+        return self._top(self._semantic_scores(query, doc_ids), top_k)
+
+    def keyword_search(self, query: str, doc_ids: List[str], top_k: int = 5) -> List[Dict]:
+        """Rank chunks by exact words (BM25). Works without the embedding service."""
+        chunks = [(doc_id, c) for doc_id in doc_ids for c in self._load_index(doc_id)[1]]
+        scores = bm25_scores(query, [c["text"] for _, c in chunks])
+        return self._top([self._hit(d, c, s) for (d, c), s in zip(chunks, scores) if s > 0], top_k)
+
+    def hybrid_search(self, query: str, doc_ids: List[str], top_k: int = 5) -> List[Dict]:
         """
-        Simple keyword frequency search as a fallback / alternative mode.
+        Rank by meaning (70%) and exact words (30%). The two scores use different
+        scales, so each is first stretched to 0-1 across all chunks.
+        "similarity" keeps the original cosine similarity.
         """
-        keywords = set(re.findall(r'\w+', query.lower()))
-        all_results = []
+        hits = self._semantic_scores(query, doc_ids)
+        if not hits:
+            return []
+        semantic = self._to_unit_range([h["score"] for h in hits])
+        keyword = self._to_unit_range(bm25_scores(query, [h["text"] for h in hits]))
+        for hit, s, k in zip(hits, semantic, keyword):
+            hit["similarity"] = hit["score"]
+            hit["score"] = SEMANTIC_WEIGHT * s + (1 - SEMANTIC_WEIGHT) * k
+        return self._top(hits, top_k)
 
-        for doc_id in doc_ids:
-            _, chunks = self._load_index(doc_id)
-            for chunk in chunks:
-                text_lower = chunk["text"].lower()
-                words = set(re.findall(r'\w+', text_lower))
-                matches = len(keywords & words)
-                if matches > 0:
-                    score = matches / len(keywords)
-                    all_results.append({
-                        "doc_id": doc_id,
-                        "page_number": chunk["page"],
-                        "chunk_index": chunk["chunk_index"],
-                        "text": chunk["text"],
-                        "score": score
-                    })
-
-        all_results.sort(key=lambda x: x["score"], reverse=True)
-        return all_results[:top_k]
-
-    def hybrid_search(
-        self,
-        query: str,
-        doc_ids: List[str],
-        top_k: int = 5
-    ) -> List[Dict]:
-        """
-        Combine semantic and keyword scores (0.7 semantic + 0.3 keyword).
-        """
-        semantic = self.semantic_search(query, doc_ids, top_k=top_k * 2)
-        keyword  = self.keyword_search(query, doc_ids, top_k=top_k * 2)
-
-        scores: Dict[str, dict] = {}
-        for r in semantic:
-            key = f"{r['doc_id']}_{r['chunk_index']}"
-            scores[key] = {**r, "hybrid_score": 0.7 * r["score"]}
-        for r in keyword:
-            key = f"{r['doc_id']}_{r['chunk_index']}"
-            if key in scores:
-                scores[key]["hybrid_score"] += 0.3 * r["score"]
-            else:
-                scores[key] = {**r, "hybrid_score": 0.3 * r["score"]}
-
-        results = sorted(scores.values(), key=lambda x: x["hybrid_score"], reverse=True)
-        for r in results:
-            r["score"] = r.pop("hybrid_score")
-        return results[:top_k]
+    @staticmethod
+    def _to_unit_range(values: List[float]) -> List[float]:
+        low, high = min(values), max(values)
+        return [(v - low) / (high - low) if high > low else 0.0 for v in values]
 
     def get_full_text(self, doc_id: str) -> str:
         """Return all chunks concatenated for summarization."""

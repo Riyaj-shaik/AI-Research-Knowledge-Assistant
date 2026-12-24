@@ -35,7 +35,7 @@ def fakes(monkeypatch):
     monkeypatch.setattr(assistant, "document_store", FakeStore())
     monkeypatch.setattr(documents, "document_store", FakeStore())
     monkeypatch.setattr(assistant.analytics_tracker, "record_question", lambda ids: None)
-    monkeypatch.setattr(assistant.rag_pipeline, "semantic_search", lambda *a, **k: [CHUNK])
+    monkeypatch.setattr(assistant.rag_pipeline, "hybrid_search", lambda *a, **k: [CHUNK])
     conversation_memory.clear_session("s1")
     yield
     conversation_memory.clear_session("s1")
@@ -77,7 +77,7 @@ def test_falls_back_to_keyword_search(monkeypatch):
     def no_embeddings(*args, **kwargs):
         raise RuntimeError("embedding service down")
 
-    monkeypatch.setattr(assistant.rag_pipeline, "semantic_search", no_embeddings)
+    monkeypatch.setattr(assistant.rag_pipeline, "hybrid_search", no_embeddings)
     monkeypatch.setattr(assistant.rag_pipeline, "keyword_search", lambda *a, **k: [CHUNK])
     monkeypatch.setattr(assistant.ai_service, "stream_answer", lambda *a: iter(["ok [1]"]))
     _, events = ask(question="Notice period?")

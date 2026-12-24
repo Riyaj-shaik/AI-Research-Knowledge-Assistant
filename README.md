@@ -203,7 +203,12 @@ npm test
 ### Vector Search
 - **FAISS IndexFlatIP** with L2-normalized vectors = cosine similarity
 - One FAISS index per document for efficient per-document and cross-document search
-- Hybrid search combines semantic (70%) + keyword (30%) scores
+- Hybrid search combines semantic (70%) + BM25 keyword (30%) scores and is used to answer questions
+- Each passage is embedded together with its document title
+
+### Measuring Search Quality
+- `python -m evaluation.run` scores each search mode on 50 questions about 5 fictional policy PDFs
+- After changing how passages are embedded, rebuild existing indexes with `python -m app.reindex`
 
 ### Search Mode Selection
 - **Semantic**: Best for conceptual queries ("explain the methodology")
@@ -240,5 +245,5 @@ npm test
 - Redis for session memory persistence
 - OCR support for scanned PDFs (Tesseract)
 - Docker + docker-compose for containerized deployment
-- BM25 + vector hybrid retrieval with reranking
+- Reranking of retrieved passages
 - Multi-user authentication with JWT
