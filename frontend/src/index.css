@@ -1,21 +1,60 @@
 @import 'tailwindcss';
+@import '@fontsource-variable/familjen-grotesk';
 
+/* A highlighter, a blue pen and paper. Each colour has a day and a night value. */
 @theme {
-  --font-sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
-  --color-ink: #16181d;
-  --color-muted: #5d6370;
-  --color-line: #dfe1e6;
-  --color-wash: #f5f6f8;
-  --color-marker: #ffe45c;
+  --font-sans: 'Familjen Grotesk Variable', 'Segoe UI', system-ui, sans-serif;
+  --color-paper: light-dark(#ffffff, #15161b);
+  --color-sheet: light-dark(#ffffff, #23252d);
+  --color-ink: light-dark(#14151a, #f2f1ea);
+  --color-muted: light-dark(#5b5e68, #a5a8b3);
+  --color-line: light-dark(#dcdde2, #363944);
+  --color-shelf: light-dark(#ffe14a, #1d1e25);
+  --color-shelf-muted: light-dark(#5c4f00, #a5a8b3);
+  --color-marker: #ffe14a;
+  --color-pen: light-dark(#2438e8, #9aa8ff);
+  --color-danger: light-dark(#b3150b, #ff9c92);
+
+  --shadow-sheet: 0 1px 2px rgb(0 0 0 / 0.16), 0 6px 14px -8px rgb(0 0 0 / 0.35);
+  --shadow-lift: 0 2px 4px rgb(0 0 0 / 0.16), 0 18px 28px -14px rgb(0 0 0 / 0.5);
+
+  --animate-rise: rise 0.35s ease-out both;
+  --animate-slide: slide 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  --animate-mark: mark 0.3s ease-out both;
+  --animate-scan: scan 1.3s ease-in-out infinite alternate;
+  --animate-stroke: stroke 5s ease-in-out infinite;
+  --animate-pen: pen 5s ease-in-out infinite;
+  --animate-caret: caret 1s steps(2) infinite;
+
+  @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+  @keyframes slide { from { opacity: 0; transform: translateX(32px); } }
+  @keyframes mark { from { background-size: 0 100%; } }
+  @keyframes scan { from { transform: scaleX(0.08); } to { transform: scaleX(1); } }
+  @keyframes stroke { 0%, 8% { transform: scaleX(0); } 45%, 90% { transform: scaleX(1); } 100% { transform: scaleX(0); } }
+  @keyframes pen { 0%, 8% { transform: translateX(0); } 45%, 90% { transform: translateX(212px); } 100% { transform: translateX(0); } }
+  @keyframes caret { 50% { opacity: 0; } }
 }
 
-html, body, #root { height: 100%; }
-body { background: white; color: var(--color-ink); }
-button:not(:disabled) { cursor: pointer; }
-:focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
+:root { color-scheme: light dark; }
+:root[data-theme='light'] { color-scheme: light; }
+:root[data-theme='dark'] { color-scheme: dark; }
 
-.answer > * + * { margin-top: 0.75rem; }
+html, body, #root { height: 100%; }
+body { background: var(--color-paper); color: var(--color-ink); }
+button:not(:disabled), input[type='checkbox']:not(:disabled) { cursor: pointer; }
+/* In the base layer so that a component can replace it with its own focus style. */
+@layer base {
+  :focus-visible { outline: 3px solid var(--color-pen); outline-offset: 2px; }
+}
+
+.answer > * + * { margin-top: 0.8rem; }
 .answer ul { list-style: disc; padding-left: 1.25rem; }
-.answer ol { list-style: decimal; padding-left: 1.25rem; }
-.answer h1, .answer h2, .answer h3 { font-weight: 600; }
+.answer ol { list-style: decimal; padding-left: 1.4rem; }
+.answer li + li { margin-top: 0.35rem; }
+.answer li::marker { color: var(--color-pen); }
+.answer h1, .answer h2, .answer h3 { font-weight: 700; }
 .answer pre { overflow-x: auto; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation: none !important; transition: none !important; }
+}

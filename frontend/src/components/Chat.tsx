@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Message, Source } from '../types'
-import { Answer } from './Answer'
+import { Exchange } from './Exchange'
+import { ThemeToggle } from './ThemeToggle'
+import { Welcome } from './Welcome'
 
 interface Props {
   messages: Message[]
@@ -31,49 +33,31 @@ export function Chat({ messages, streaming, activeCount, onAsk, onStop, onReset,
 
   return (
     <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <header className="flex min-h-16 items-center justify-between gap-4 border-b border-line px-4 lg:px-8">
-        <h1 className="text-lg font-semibold">Research Assistant</h1>
+      <header className="flex min-h-16 items-center justify-end gap-2 px-4 lg:px-8">
         {messages.length > 0 && (
-          <button type="button" onClick={onReset} className="min-h-11 text-sm underline underline-offset-4">
+          <button type="button" onClick={onReset} className="min-h-11 rounded-lg px-3 font-semibold hover:bg-ink/10">
             New chat
           </button>
         )}
+        <ThemeToggle />
       </header>
 
-      <div className="flex-1 overflow-y-auto px-4 lg:px-8">
+      <div className="flex-1 overflow-x-clip overflow-y-auto px-4 lg:px-10">
         {messages.length === 0 ? (
-          <div className="mx-auto max-w-2xl py-16">
-            <p className="text-3xl leading-tight font-semibold text-balance">
-              Ask your documents. <span className="bg-marker px-1">Check the page.</span>
-            </p>
-            <p className="mt-4 max-w-prose text-muted">
-              Answers come only from the PDFs you add. Select a highlighted number to open the page it came from.
-            </p>
-          </div>
+          <Welcome ready={activeCount > 0} onAsk={onAsk} />
         ) : (
-          <ol className="mx-auto max-w-2xl">
-            {messages.map((m) => (
-              <li key={m.id} className="border-b border-line py-8 last:border-0">
-                <h2 className="mb-4 text-xl font-semibold break-words">{m.question}</h2>
-                {m.answer && <Answer text={m.answer} sources={m.sources} onOpenSource={onOpenSource} />}
-                {m.status === 'streaming' && !m.answer && <p className="text-muted">Searching your documents…</p>}
-                {m.status === 'stopped' && <p className="mt-3 text-sm text-muted">Stopped.</p>}
-                {m.status === 'error' && <p role="alert" className="mt-3 text-sm text-red-700">{m.error}</p>}
-              </li>
-            ))}
+          <ol className="mx-auto max-w-2xl divide-y divide-line">
+            {messages.map((m) => <Exchange key={m.id} message={m} onOpenSource={onOpenSource} />)}
           </ol>
         )}
         <div ref={end} />
       </div>
 
-      <form
-        onSubmit={(e) => { e.preventDefault(); submit() }}
-        className="border-t border-line px-4 py-4 lg:px-8"
-      >
-        <div className="mx-auto flex max-w-2xl items-end gap-3">
+      <form onSubmit={(e) => { e.preventDefault(); submit() }} className="px-4 pt-2 pb-5 lg:px-10">
+        <div className="mx-auto flex max-w-2xl items-end gap-2 rounded-2xl bg-sheet p-2 shadow-lift ring-1 ring-line focus-within:ring-2 focus-within:ring-pen">
           <textarea
             aria-label="Your question"
-            rows={2}
+            rows={1}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
@@ -87,12 +71,16 @@ export function Chat({ messages, streaming, activeCount, onAsk, onStop, onReset,
                 ? `Ask about ${activeCount} ${activeCount === 1 ? 'document' : 'documents'}`
                 : 'Add or select a document first'
             }
-            className="min-w-0 flex-1 resize-none border border-line bg-white p-3 focus:border-ink"
+            className="field-sizing-content max-h-40 min-h-12 min-w-0 flex-1 resize-none bg-transparent px-3 py-2.5 text-lg outline-none placeholder:text-muted"
           />
           {streaming ? (
-            <button type="button" onClick={onStop} className="min-h-11 border border-ink px-5 font-medium">Stop</button>
+            <button type="button" onClick={onStop} className="min-h-12 rounded-xl px-5 font-bold ring-2 ring-ink ring-inset">Stop</button>
           ) : (
-            <button type="submit" disabled={!canAsk} className="min-h-11 bg-ink px-5 font-medium text-white disabled:opacity-40">
+            <button
+              type="submit"
+              disabled={!canAsk}
+              className="min-h-12 rounded-xl bg-marker px-6 font-bold text-[#14151a] transition active:scale-95 disabled:bg-line disabled:text-muted"
+            >
               Ask
             </button>
           )}

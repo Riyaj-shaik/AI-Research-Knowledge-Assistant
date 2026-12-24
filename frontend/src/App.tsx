@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Chat } from './components/Chat'
 import { DocumentPanel } from './components/DocumentPanel'
 import { SourceViewer } from './components/SourceViewer'
 import { useChat } from './hooks/useChat'
 import { useDocuments } from './hooks/useDocuments'
+import { useFileDrop } from './hooks/useFileDrop'
 import type { Source } from './types'
 
 export default function App() {
@@ -11,6 +12,8 @@ export default function App() {
   const chat = useChat()
   const [excluded, setExcluded] = useState<Set<string>>(new Set())
   const [openSource, setOpenSource] = useState<Source | null>(null)
+  const closeSource = useCallback(() => setOpenSource(null), [])
+  const dragging = useFileDrop((files) => void upload(files))
 
   const activeIds = documents
     .filter((d) => d.processing_status === 'ready' && !excluded.has(d.doc_id))
@@ -49,7 +52,12 @@ export default function App() {
         onReset={() => { chat.reset(); setOpenSource(null) }}
         onOpenSource={setOpenSource}
       />
-      {openSource && <SourceViewer source={openSource} onClose={() => setOpenSource(null)} />}
+      {openSource && <SourceViewer source={openSource} onClose={closeSource} />}
+      {dragging && (
+        <div className="pointer-events-none fixed inset-0 z-20 grid place-items-center bg-marker text-5xl font-bold text-[#14151a] lg:text-7xl">
+          Drop your PDF
+        </div>
+      )}
     </div>
   )
 }

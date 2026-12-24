@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import App from './App'
@@ -67,4 +67,25 @@ test('removing a document needs a second click', async () => {
   expect(deletes()).toBe(0)
   await userEvent.click(screen.getByRole('button', { name: 'Confirm removing lease.pdf' }))
   expect(deletes()).toBe(1)
+})
+
+test('a suggestion asks its question, and only cited passages become cards', async () => {
+  const unused = { ...source, id: 2, page_number: 4 }
+  mockApi([doc], sse([['sources', [source, unused]], ['token', 'Thirty days [1].'], ['done', {}]]))
+  render(<App />)
+  await userEvent.click(await screen.findByRole('button', { name: /Summarise this/ }))
+  expect(await screen.findByRole('button', { name: 'Source 1, page 3 of lease.pdf' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /^Source 2/ })).not.toBeInTheDocument()
+})
+
+test('uploads a PDF dropped anywhere on the page', async () => {
+  const api = mockApi([doc])
+  render(<App />)
+  await screen.findByText('4 pages')
+  const dataTransfer = { types: ['Files'], files: [new File(['%PDF'], 'new.pdf', { type: 'application/pdf' })] }
+  fireEvent.dragEnter(window, { dataTransfer })
+  expect(screen.getByText('Drop your PDF')).toBeInTheDocument()
+  fireEvent.drop(window, { dataTransfer })
+  expect(screen.queryByText('Drop your PDF')).not.toBeInTheDocument()
+  await waitFor(() => expect(api.mock.calls.some(([url]) => url.endsWith('/documents/upload'))).toBe(true))
 })
