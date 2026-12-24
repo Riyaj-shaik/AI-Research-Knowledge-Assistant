@@ -2,7 +2,10 @@
 assistant.py - AI assistant endpoints: QA, comparison, summarization, conversation.
 """
 
+import json
+
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import StreamingResponse
 
 from app.models.schemas import (
     QARequest, QAResponse, Citation,
@@ -91,6 +94,80 @@ async def ask_question(request: QARequest):
         citations=citations,
         confidence_score=result["confidence_score"],
         session_id=session_id,
+    )
+
+
+def _sse(event: str, data) -> str:
+    """Format one Server-Sent Event."""
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+@router.post("/ask/stream", summary="Ask a question and stream the answer")
+def ask_question_stream(request: QARequest):
+    """
+    Same as /ask, but streams the answer as Server-Sent Events:
+
+    - **sources**: numbered passages the answer may cite, sent first
+    - **token**: a piece of the answer
+    - **done**: the answer is complete
+    - **error**: generation failed part-way
+    """
+    if not request.question.strip():
+        raise HTTPException(status_code=400, detail="Question cannot be empty.")
+
+    doc_ids = _get_ready_doc_ids(request.doc_ids)
+    if not doc_ids:
+        raise HTTPException(status_code=404, detail="No processed documents available.")
+
+    session_id = request.session_id or "default"
+    history = conversation_memory.get_context_for_llm(session_id)
+
+    try:
+        chunks = rag_pipeline.semantic_search(request.question, doc_ids, top_k=5)
+    except Exception as e:
+        logger.error(f"Semantic search failed, using keyword search: {e}")
+        chunks = []
+    if not chunks:
+        chunks = rag_pipeline.keyword_search(request.question, doc_ids, top_k=5)
+
+    sources = []
+    for i, chunk in enumerate(chunks, start=1):
+        doc = document_store.get(chunk["doc_id"])
+        sources.append({
+            "id": i,
+            "doc_id": chunk["doc_id"],
+            "doc_name": doc["doc_name"] if doc else chunk["doc_id"],
+            "page_number": chunk["page_number"],
+            "text": chunk["text"],
+        })
+
+    def events():
+        yield _sse("sources", sources)
+        parts = []
+        try:
+            if sources:
+                for text in ai_service.stream_answer(request.question, sources, history):
+                    parts.append(text)
+                    yield _sse("token", text)
+            else:
+                parts.append("I could not find anything about this in your documents.")
+                yield _sse("token", parts[0])
+        except Exception as e:
+            # Headers are already sent, so report the failure inside the stream.
+            logger.error(f"Streaming answer failed: {e}")
+            yield _sse("error", "The answer could not be completed. Please try again.")
+            return
+
+        # Save the turn only when the full answer was produced.
+        conversation_memory.add_turn(session_id, "user", request.question)
+        conversation_memory.add_turn(session_id, "assistant", "".join(parts))
+        analytics_tracker.record_question(doc_ids)
+        yield _sse("done", {"session_id": session_id})
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
 
 
