@@ -1,6 +1,6 @@
 # 🔬 AI Research & Knowledge Assistant
 
-A production-ready REST API for intelligent document management, semantic search, RAG-powered question answering with citations, document comparison, summarization, and TensorFlow document classification — built with **FastAPI**, **Google Gemini**, and **FAISS**.
+A production-ready REST API for intelligent document management, semantic search, RAG-powered question answering with citations, document comparison, summarization, and PyTorch document classification — built with **FastAPI**, **Google Gemini**, and **FAISS**.
 
 ---
 
@@ -18,9 +18,9 @@ A production-ready REST API for intelligent document management, semantic search
      │          │           │         │
      ▼          ▼           ▼         ▼
 ┌─────────┐ ┌────────┐ ┌────────┐ ┌──────────────┐
-│Document │ │ FAISS  │ │Gemini  │ │ TensorFlow   │
+│Document │ │ FAISS  │ │Gemini  │ │  PyTorch     │
 │  Store  │ │ Index  │ │  LLM   │ │  Classifier  │
-│(JSON DB)│ │(Vector)│ │  API   │ │  (.keras)    │
+│(JSON DB)│ │(Vector)│ │  API   │ │   (.pt)      │
 └─────────┘ └────────┘ └────────┘ └──────────────┘
 ```
 
@@ -32,6 +32,7 @@ A production-ready REST API for intelligent document management, semantic search
 ai-research-assistant/
 │
 ├── main.py                          # FastAPI app entry point
+├── frontend/                        # React + TypeScript web app
 ├── requirements.txt
 ├── .env.example
 │
@@ -58,12 +59,12 @@ ai-research-assistant/
 │   │   └── analytics.py             # Query tracking & usage metrics
 │   │
 │   └── ml/
-│       └── classifier.py            # TensorFlow model: train, save, predict
+│       └── classifier.py            # PyTorch model: train, save, predict
 │
 ├── data/
 │   ├── uploads/                     # Stored PDF files
 │   ├── indexes/                     # FAISS indexes per document
-│   └── models/                      # Saved TF model + tokenizer
+│   └── models/                      # Saved PyTorch model + tokenizer
 │
 ├── tests/
 │   └── test_api.py                  # Integration tests
@@ -76,13 +77,14 @@ ai-research-assistant/
 ## ⚙️ Setup Instructions
 
 ### 1. Prerequisites
-- Python 3.10 or higher
+- Python 3.10 to 3.12
+- Node.js 22 or newer (for the web app)
 - A [Google Gemini API Key](https://aistudio.google.com/app/apikey)
 
 ### 2. Install
 ```bash
-git clone https://github.com/YOUR_USERNAME/ai-research-assistant.git
-cd ai-research-assistant
+git clone https://github.com/Riyaj-shaik/AI-Research-Knowledge-Assistant.git
+cd AI-Research-Knowledge-Assistant
 
 python -m venv venv
 source venv/bin/activate        # Windows: venv\Scripts\activate
@@ -101,7 +103,17 @@ cp .env.example .env
 uvicorn main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-### 5. Open API Docs
+### 5. Run the web app
+In a second terminal, with the API still running:
+```bash
+cd frontend
+npm install
+npm run dev
+```
+Open http://localhost:5173. Vite forwards `/api` requests to the API on port 8000.
+Set `VITE_API_URL` when building if the API is hosted on another address.
+
+### 6. Open API Docs
 - Swagger UI: http://localhost:8000/docs
 - ReDoc: http://localhost:8000/redoc
 
@@ -131,6 +143,7 @@ uvicorn main:app --reload --host 0.0.0.0 --port 8000
 | `POST` | `/documents/upload` | Upload a PDF document |
 | `GET` | `/documents/` | List all documents |
 | `GET` | `/documents/{doc_id}` | Get document details |
+| `GET` | `/documents/{doc_id}/file` | Open the original PDF |
 | `DELETE` | `/documents/{doc_id}` | Delete a document |
 | `POST` | `/documents/{doc_id}/reprocess` | Reprocess a document |
 
@@ -145,6 +158,7 @@ uvicorn main:app --reload --host 0.0.0.0 --port 8000
 | Method | Endpoint | Description |
 |---|---|---|
 | `POST` | `/assistant/ask` | Ask a question (with conversation memory) |
+| `POST` | `/assistant/ask/stream` | Stream the answer with numbered sources (Server-Sent Events) |
 | `POST` | `/assistant/summarize` | Summarize a document |
 | `POST` | `/assistant/compare` | Compare multiple documents |
 | `GET` | `/assistant/session/{id}` | Get conversation history |
@@ -154,7 +168,7 @@ uvicorn main:app --reload --host 0.0.0.0 --port 8000
 
 | Method | Endpoint | Description |
 |---|---|---|
-| `POST` | `/ml/train` | Train TensorFlow classifier |
+| `POST` | `/ml/train` | Train PyTorch classifier |
 | `GET` | `/ml/status` | Check training status |
 | `POST` | `/ml/classify/{doc_id}` | Classify an uploaded document |
 | `POST` | `/ml/classify-text` | Classify raw text |
@@ -170,7 +184,11 @@ uvicorn main:app --reload --host 0.0.0.0 --port 8000
 ## 🧪 Running Tests
 
 ```bash
-pytest tests/ -v
+pip install -r requirements-dev.txt
+python -m pytest tests/ -v
+
+cd frontend
+npm test
 ```
 
 ---
@@ -192,8 +210,14 @@ pytest tests/ -v
 - **Keyword**: Best for exact term lookup ("find mentions of BERT")
 - **Hybrid**: Best general-purpose option
 
-### TensorFlow Classifier
-- Embedding → GlobalAveragePooling → Dense(128) → Dense(64) → Softmax
+### Streaming Answers
+- The numbered sources are sent before the first word, so citations work while the answer is still being written
+- The model cites `[1]`, `[2]`; the web app links a number only if that source was really sent
+- A turn is saved to memory only if the full answer was produced
+
+### PyTorch Classifier
+- Average of word embeddings (`EmbeddingBag`, ignoring padding) → Dense(128) → Dense(64) → Softmax
+- One example per category is held out for validation
 - Trained on domain-representative synthetic data per category
 - Automatically classifies documents on upload once trained
 
@@ -206,7 +230,7 @@ pytest tests/ -v
 ## ⚠️ Limitations
 - Free Gemini API tier has rate limits — large documents may slow indexing
 - Conversation memory resets on server restart (no persistent session DB)
-- TF classifier trained on synthetic data — performance improves with real labeled data
+- The classifier learns from 43 short hand-written examples, so treat its categories as a demo until it is trained on real labeled documents
 - PDF text extraction may struggle with scanned/image-based PDFs
 
 ---
@@ -215,7 +239,6 @@ pytest tests/ -v
 - PostgreSQL/SQLite for persistent document metadata
 - Redis for session memory persistence
 - OCR support for scanned PDFs (Tesseract)
-- Streaming LLM responses via Server-Sent Events
 - Docker + docker-compose for containerized deployment
 - BM25 + vector hybrid retrieval with reranking
 - Multi-user authentication with JWT

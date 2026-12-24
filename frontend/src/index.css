@@ -1,0 +1,21 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --color-ink: #16181d;
+  --color-muted: #5d6370;
+  --color-line: #dfe1e6;
+  --color-wash: #f5f6f8;
+  --color-marker: #ffe45c;
+}
+
+html, body, #root { height: 100%; }
+body { background: white; color: var(--color-ink); }
+button:not(:disabled) { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
+
+.answer > * + * { margin-top: 0.75rem; }
+.answer ul { list-style: disc; padding-left: 1.25rem; }
+.answer ol { list-style: decimal; padding-left: 1.25rem; }
+.answer h1, .answer h2, .answer h3 { font-weight: 600; }
+.answer pre { overflow-x: auto; }

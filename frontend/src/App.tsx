@@ -1,0 +1,55 @@
+import { useState } from 'react'
+import { Chat } from './components/Chat'
+import { DocumentPanel } from './components/DocumentPanel'
+import { SourceViewer } from './components/SourceViewer'
+import { useChat } from './hooks/useChat'
+import { useDocuments } from './hooks/useDocuments'
+import type { Source } from './types'
+
+export default function App() {
+  const { documents, loading, uploading, error, upload, remove } = useDocuments()
+  const chat = useChat()
+  const [excluded, setExcluded] = useState<Set<string>>(new Set())
+  const [openSource, setOpenSource] = useState<Source | null>(null)
+
+  const activeIds = documents
+    .filter((d) => d.processing_status === 'ready' && !excluded.has(d.doc_id))
+    .map((d) => d.doc_id)
+
+  const toggle = (docId: string) =>
+    setExcluded((current) => {
+      const next = new Set(current)
+      if (!next.delete(docId)) next.add(docId)
+      return next
+    })
+
+  const removeDocument = (docId: string) => {
+    if (openSource?.doc_id === docId) setOpenSource(null)
+    void remove(docId)
+  }
+
+  return (
+    <div className="flex h-full flex-col lg:flex-row">
+      <DocumentPanel
+        documents={documents}
+        loading={loading}
+        uploading={uploading}
+        error={error}
+        excluded={excluded}
+        onToggle={toggle}
+        onUpload={(files) => void upload(files)}
+        onRemove={removeDocument}
+      />
+      <Chat
+        messages={chat.messages}
+        streaming={chat.streaming}
+        activeCount={activeIds.length}
+        onAsk={(question) => void chat.ask(question, activeIds)}
+        onStop={chat.stop}
+        onReset={() => { chat.reset(); setOpenSource(null) }}
+        onOpenSource={setOpenSource}
+      />
+      {openSource && <SourceViewer source={openSource} onClose={() => setOpenSource(null)} />}
+    </div>
+  )
+}
