@@ -1,11 +1,34 @@
-import { useRef, useState } from 'react'
-import { askQuestion, clearSession } from '../api'
-import type { Message } from '../types'
+import { useEffect, useRef, useState } from 'react'
+import { askQuestion, clearSession, loadHistory } from '../api'
+import type { Message, Turn } from '../types'
 
-export function useChat() {
+/** The server saves a question and its answer as two turns, always together. */
+function toMessages(history: Turn[]): Message[] {
+  return history.flatMap((turn, i) =>
+    turn.role === 'assistant' && i > 0
+      ? [{ id: `saved-${i}`, question: history[i - 1].content, answer: turn.content, sources: turn.sources, status: 'done' as const }]
+      : [],
+  )
+}
+
+export function useChat(userId: number) {
+  const storageKey = `chat-${userId}`
   const [messages, setMessages] = useState<Message[]>([])
-  const [sessionId, setSessionId] = useState(() => crypto.randomUUID())
+  const [sessionId, setSessionId] = useState(() => localStorage.getItem(storageKey) ?? crypto.randomUUID())
   const controller = useRef<AbortController | null>(null)
+
+  // Remember which chat is open, then bring back its saved messages after a refresh.
+  useEffect(() => {
+    localStorage.setItem(storageKey, sessionId)
+    let current = true
+    loadHistory(sessionId)
+      .then((history) => { if (current) setMessages((now) => (now.length ? now : toMessages(history))) })
+      .catch(() => {}) // An old chat that does not load should not block a new question.
+    return () => { current = false }
+  }, [storageKey, sessionId])
+
+  // Stop a running answer when the user logs out.
+  useEffect(() => () => controller.current?.abort(), [])
 
   const streaming = messages.at(-1)?.status === 'streaming'
 

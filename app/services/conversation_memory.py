@@ -1,55 +1,51 @@
 """
-conversation_memory.py - In-memory session-based conversation history manager.
+conversation_memory.py - Saves each user's chats, so they survive a restart.
 """
 
-from datetime import datetime
-from typing import List, Dict, Optional
-from app.core.logging import logger
+from typing import Dict, List
+
+from sqlalchemy import delete, func, select
+
+from app.db import Message, session
 
 
 class ConversationMemory:
-    """
-    Maintains per-session conversation history for multi-turn QA.
-    Stores last N turns per session to manage context window size.
-    """
 
-    MAX_TURNS = 20
+    def add_exchange(self, user_id: int, session_id: str, question: str, answer: str, sources: List[Dict]):
+        """Save a question and its answer together, so a chat never holds half of one."""
+        with session() as s:
+            s.add(Message(user_id=user_id, session_id=session_id, role="user", content=question, sources=[]))
+            s.flush()
+            s.add(Message(user_id=user_id, session_id=session_id, role="assistant", content=answer, sources=sources))
 
-    def __init__(self):
-        self._sessions: Dict[str, List[Dict]] = {}
+    def get_history(self, user_id: int, session_id: str) -> List[Dict]:
+        with session() as s:
+            query = (
+                select(Message)
+                .where(Message.user_id == user_id, Message.session_id == session_id)
+                .order_by(Message.id)
+            )
+            return [
+                {
+                    "role": m.role,
+                    "content": m.content,
+                    "sources": m.sources,
+                    "timestamp": m.created_at.isoformat() + "Z",
+                }
+                for m in s.scalars(query)
+            ]
 
-    def add_turn(self, session_id: str, role: str, content: str):
-        if session_id not in self._sessions:
-            self._sessions[session_id] = []
-        turn = {
-            "role": role,
-            "content": content,
-            "timestamp": datetime.utcnow().isoformat() + "Z"
-        }
-        self._sessions[session_id].append(turn)
+    def get_context_for_llm(self, user_id: int, session_id: str, last_n: int = 6) -> List[Dict]:
+        return self.get_history(user_id, session_id)[-last_n:]
 
-        # Keep only last MAX_TURNS
-        if len(self._sessions[session_id]) > self.MAX_TURNS:
-            self._sessions[session_id] = self._sessions[session_id][-self.MAX_TURNS:]
+    def clear_session(self, user_id: int, session_id: str):
+        with session() as s:
+            s.execute(delete(Message).where(Message.user_id == user_id, Message.session_id == session_id))
 
-        logger.debug(f"Session {session_id}: added {role} turn")
-
-    def get_history(self, session_id: str) -> List[Dict]:
-        return self._sessions.get(session_id, [])
-
-    def clear_session(self, session_id: str):
-        if session_id in self._sessions:
-            del self._sessions[session_id]
-            logger.info(f"Session cleared: {session_id}")
-
-    def get_context_for_llm(self, session_id: str, last_n: int = 6) -> List[Dict]:
-        """Return the last N turns for LLM context injection."""
-        history = self.get_history(session_id)
-        return history[-last_n:] if len(history) > last_n else history
-
-    def list_sessions(self) -> List[str]:
-        return list(self._sessions.keys())
+    def count_questions(self, user_id: int) -> int:
+        query = select(func.count()).select_from(Message).where(Message.user_id == user_id, Message.role == "user")
+        with session() as s:
+            return s.scalar(query)
 
 
-# Singleton
 conversation_memory = ConversationMemory()

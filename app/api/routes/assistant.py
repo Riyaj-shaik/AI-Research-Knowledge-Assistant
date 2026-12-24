@@ -4,11 +4,13 @@ assistant.py - AI assistant endpoints: QA, comparison, summarization, conversati
 
 import json
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from google.genai.errors import APIError
 
+from app.api.auth import current_user
 from app.core.config import settings
+from app.db import User, session, utc_now
 from app.models.schemas import (
     QARequest, QAResponse, Citation,
     CompareRequest, CompareResponse,
@@ -19,22 +21,42 @@ from app.services.rag_pipeline import rag_pipeline
 from app.services.ai_service import ai_service
 from app.services.document_store import document_store
 from app.services.conversation_memory import conversation_memory
-from app.services.analytics import analytics_tracker
 from app.core.logging import logger
 
 router = APIRouter(prefix="/assistant", tags=["AI Assistant"])
 
 
-def _get_ready_doc_ids(requested_ids=None):
+def ready_doc_ids(user: User, requested_ids=None):
+    """The user's searchable documents. Rejects any id that is not theirs."""
     if requested_ids:
         for doc_id in requested_ids:
-            doc = document_store.get(doc_id)
+            doc = document_store.get(user.id, doc_id)
             if not doc:
                 raise HTTPException(status_code=404, detail=f"Document {doc_id} not found.")
             if doc["processing_status"] != "ready":
                 raise HTTPException(status_code=400, detail=f"Document {doc_id} is not ready yet.")
         return requested_ids
-    return [d["doc_id"] for d in document_store.all() if d["processing_status"] == "ready"]
+    return [d["doc_id"] for d in document_store.all(user.id) if d["processing_status"] == "ready"]
+
+
+def limited_user(user: User = Depends(current_user)) -> User:
+    """Everyone shares one Gemini key, so no single user may use it all."""
+    today = utc_now().date().isoformat()
+    with session() as s:
+        row = s.get(User, user.id, with_for_update=True)  # Locked, so parallel requests are all counted
+        row.usage_count = row.usage_count + 1 if row.usage_day == today else 1
+        row.usage_day = today
+        used = row.usage_count
+    if used > settings.MAX_QUESTIONS_PER_DAY:
+        raise HTTPException(status_code=429, detail="You have reached today's question limit. Please come back tomorrow.")
+    return user
+
+
+def _name_documents(user: User, chunks):
+    names = {d["doc_id"]: d["doc_name"] for d in document_store.all(user.id)}
+    for chunk in chunks:
+        chunk["doc_name"] = names.get(chunk["doc_id"], chunk["doc_id"])
+    return chunks
 
 
 def _retrieve(question: str, doc_ids):
@@ -49,7 +71,7 @@ def _retrieve(question: str, doc_ids):
 # ── Question Answering ────────────────────────────────────────────────────────
 
 @router.post("/ask", response_model=QAResponse, summary="Ask a question")
-async def ask_question(request: QARequest):
+def ask_question(request: QARequest, user: User = Depends(limited_user)):
     """
     Ask a question and get a grounded answer with citations.
     Supports multi-turn conversation via session_id.
@@ -57,19 +79,14 @@ async def ask_question(request: QARequest):
     if not request.question.strip():
         raise HTTPException(status_code=400, detail="Question cannot be empty.")
 
-    doc_ids = _get_ready_doc_ids(request.doc_ids)
+    doc_ids = ready_doc_ids(user, request.doc_ids)
     if not doc_ids:
         raise HTTPException(status_code=404, detail="No processed documents available.")
 
     session_id = request.session_id or "default"
-    history    = conversation_memory.get_context_for_llm(session_id)
+    history    = conversation_memory.get_context_for_llm(user.id, session_id)
 
-    chunks = _retrieve(request.question, doc_ids)
-
-    # Enrich chunks with doc names
-    for chunk in chunks:
-        doc = document_store.get(chunk["doc_id"])
-        chunk["doc_name"] = doc["doc_name"] if doc else chunk["doc_id"]
+    chunks = _name_documents(user, _retrieve(request.question, doc_ids))
 
     # Generate answer
     result = ai_service.answer_question(request.question, chunks, history)
@@ -89,11 +106,8 @@ async def ask_question(request: QARequest):
             seen.add(key)
 
     # Update conversation memory
-    conversation_memory.add_turn(session_id, "user", request.question)
-    conversation_memory.add_turn(session_id, "assistant", result["answer"])
-
-    # Track analytics
-    analytics_tracker.record_question(doc_ids)
+    conversation_memory.add_exchange(user.id, session_id, request.question, result["answer"], _numbered(chunks))
+    document_store.record_question(doc_ids)
 
     logger.info(f"QA answered for session {session_id}")
     return QAResponse(
@@ -103,6 +117,14 @@ async def ask_question(request: QARequest):
         confidence_score=result["confidence_score"],
         session_id=session_id,
     )
+
+
+def _numbered(chunks):
+    """Passages in the form the web app shows them; [1] in an answer means id 1."""
+    return [
+        {"id": i, **{key: c[key] for key in ("doc_id", "doc_name", "page_number", "text")}}
+        for i, c in enumerate(chunks, start=1)
+    ]
 
 
 def _sse(event: str, data) -> str:
@@ -125,7 +147,7 @@ def _explain(error: Exception) -> str:
 
 
 @router.post("/ask/stream", summary="Ask a question and stream the answer")
-def ask_question_stream(request: QARequest):
+def ask_question_stream(request: QARequest, user: User = Depends(limited_user)):
     """
     Same as /ask, but streams the answer as Server-Sent Events:
 
@@ -137,24 +159,15 @@ def ask_question_stream(request: QARequest):
     if not request.question.strip():
         raise HTTPException(status_code=400, detail="Question cannot be empty.")
 
-    doc_ids = _get_ready_doc_ids(request.doc_ids)
+    doc_ids = ready_doc_ids(user, request.doc_ids)
     if not doc_ids:
         raise HTTPException(status_code=404, detail="No processed documents available.")
 
     session_id = request.session_id or "default"
-    history = conversation_memory.get_context_for_llm(session_id)
+    history = conversation_memory.get_context_for_llm(user.id, session_id)
 
-    chunks = _retrieve(request.question, doc_ids)
-    sources = []
-    for i, chunk in enumerate(chunks, start=1):
-        doc = document_store.get(chunk["doc_id"])
-        sources.append({
-            "id": i,
-            "doc_id": chunk["doc_id"],
-            "doc_name": doc["doc_name"] if doc else chunk["doc_id"],
-            "page_number": chunk["page_number"],
-            "text": chunk["text"],
-        })
+    chunks = _name_documents(user, _retrieve(request.question, doc_ids))
+    sources = _numbered(chunks)
 
     def events():
         yield _sse("sources", sources)
@@ -174,9 +187,8 @@ def ask_question_stream(request: QARequest):
             return
 
         # Save the turn only when the full answer was produced.
-        conversation_memory.add_turn(session_id, "user", request.question)
-        conversation_memory.add_turn(session_id, "assistant", "".join(parts))
-        analytics_tracker.record_question(doc_ids)
+        conversation_memory.add_exchange(user.id, session_id, request.question, "".join(parts), sources)
+        document_store.record_question(doc_ids)
         yield _sse("done", {"session_id": session_id})
 
     return StreamingResponse(
@@ -189,11 +201,11 @@ def ask_question_stream(request: QARequest):
 # ── Summarization ─────────────────────────────────────────────────────────────
 
 @router.post("/summarize", response_model=SummarizeResponse, summary="Summarize a document")
-async def summarize_document(request: SummarizeRequest):
+def summarize_document(request: SummarizeRequest, user: User = Depends(limited_user)):
     """
     Generate document summaries. Types: executive | technical | bullet | key_takeaways
     """
-    doc = document_store.get(request.doc_id)
+    doc = document_store.get(user.id, request.doc_id)
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found.")
     if doc["processing_status"] != "ready":
@@ -221,7 +233,7 @@ async def summarize_document(request: SummarizeRequest):
 # ── Document Comparison ───────────────────────────────────────────────────────
 
 @router.post("/compare", response_model=CompareResponse, summary="Compare multiple documents")
-async def compare_documents(request: CompareRequest):
+def compare_documents(request: CompareRequest, user: User = Depends(limited_user)):
     """
     Compare two or more documents on a specific aspect.
     Aspects: general | methodology | advantages | differences | similarities | conclusions
@@ -232,7 +244,7 @@ async def compare_documents(request: CompareRequest):
     doc_names = []
     contexts  = []
     for doc_id in request.doc_ids:
-        doc = document_store.get(doc_id)
+        doc = document_store.get(user.id, doc_id)
         if not doc:
             raise HTTPException(status_code=404, detail=f"Document {doc_id} not found.")
         if doc["processing_status"] != "ready":
@@ -260,12 +272,12 @@ async def compare_documents(request: CompareRequest):
 # ── Conversation Session Management ──────────────────────────────────────────
 
 @router.get("/session/{session_id}", response_model=SessionResponse, summary="Get conversation history")
-async def get_session(session_id: str):
-    history = conversation_memory.get_history(session_id)
+def get_session(session_id: str, user: User = Depends(current_user)):
+    history = conversation_memory.get_history(user.id, session_id)
     return SessionResponse(session_id=session_id, history=history)
 
 
 @router.delete("/session/{session_id}", response_model=ClearSessionResponse, summary="Clear conversation history")
-async def clear_session(session_id: str):
-    conversation_memory.clear_session(session_id)
+def clear_session(session_id: str, user: User = Depends(current_user)):
+    conversation_memory.clear_session(user.id, session_id)
     return ClearSessionResponse(session_id=session_id, message="Conversation history cleared.")

@@ -2,8 +2,10 @@
 ml.py - PyTorch model training and document classification endpoints.
 """
 
-from fastapi import APIRouter, HTTPException, BackgroundTasks
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 
+from app.api.auth import current_user
+from app.api.routes.documents import owned_document
 from app.core.config import settings
 from app.models.schemas import ClassifyResponse
 from app.ml.classifier import document_classifier
@@ -11,11 +13,11 @@ from app.services.document_store import document_store
 from app.services.rag_pipeline import rag_pipeline
 from app.core.logging import logger
 
-router = APIRouter(prefix="/ml", tags=["ML Classification"])
+router = APIRouter(prefix="/ml", tags=["ML Classification"], dependencies=[Depends(current_user)])
 
 
 @router.post("/train", summary="Train the PyTorch document classifier")
-async def train_classifier(background_tasks: BackgroundTasks):
+def train_classifier(background_tasks: BackgroundTasks):
     """
     Train the PyTorch text classification model on the built-in labeled dataset.
     Training runs in the background. Check /ml/status to monitor.
@@ -32,7 +34,7 @@ async def train_classifier(background_tasks: BackgroundTasks):
 
 
 @router.get("/status", summary="Check classifier training status")
-async def classifier_status():
+def classifier_status():
     return {
         "is_trained": document_classifier.is_trained(),
         "model_file": settings.ML_MODEL_FILE,
@@ -42,7 +44,7 @@ async def classifier_status():
 
 
 @router.post("/classify/{doc_id}", response_model=ClassifyResponse, summary="Classify a document")
-async def classify_document(doc_id: str):
+def classify_document(doc_id: str, doc: dict = Depends(owned_document)):
     """
     Classify a document into one of the predefined categories using the trained PyTorch model.
     """
@@ -52,9 +54,6 @@ async def classify_document(doc_id: str):
             detail="Model not trained yet. POST /ml/train first."
         )
 
-    doc = document_store.get(doc_id)
-    if not doc:
-        raise HTTPException(status_code=404, detail="Document not found.")
     if doc["processing_status"] != "ready":
         raise HTTPException(status_code=400, detail="Document is not ready yet.")
 
@@ -65,11 +64,7 @@ async def classify_document(doc_id: str):
     result = document_classifier.predict(full_text)
 
     # Persist classification back to document metadata
-    from app.services.document_store import document_store as ds
-    ds.update(doc_id, {
-        "category": result["category"],
-        "category_confidence": result["confidence"],
-    })
+    document_store.update(doc_id, category=result["category"], category_confidence=result["confidence"])
 
     return ClassifyResponse(
         doc_id=doc_id,
@@ -81,7 +76,7 @@ async def classify_document(doc_id: str):
 
 
 @router.post("/classify-text", summary="Classify raw text")
-async def classify_text(payload: dict):
+def classify_text(payload: dict):
     """
     Classify arbitrary text (not necessarily an uploaded document).
     Body: {"text": "your text here"}

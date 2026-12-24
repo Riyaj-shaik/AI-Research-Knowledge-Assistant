@@ -9,10 +9,12 @@ ReDoc:      http://localhost:8000/redoc
 """
 
 from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
 
+from app.api import auth
 from app.api.routes import documents, search, assistant, ml, analytics
 from app.core.logging import logger
+from app.ml.classifier import document_classifier
+from app.services.document_store import document_store
 
 app = FastAPI(
     title="AI Research & Knowledge Assistant",
@@ -26,16 +28,8 @@ app = FastAPI(
     redoc_url="/redoc",
 )
 
-# ── CORS ──────────────────────────────────────────────────────────────────────
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
 # ── Routers ───────────────────────────────────────────────────────────────────
+app.include_router(auth.router)
 app.include_router(documents.router)
 app.include_router(search.router)
 app.include_router(assistant.router)
@@ -45,7 +39,7 @@ app.include_router(analytics.router)
 
 # ── Health Check ──────────────────────────────────────────────────────────────
 @app.get("/", tags=["Health"])
-async def root():
+def root():
     return {
         "status": "running",
         "message": "AI Research & Knowledge Assistant API",
@@ -55,9 +49,7 @@ async def root():
 
 
 @app.get("/health", tags=["Health"])
-async def health():
-    from app.services.document_store import document_store
-    from app.ml.classifier import document_classifier
+def health():
     return {
         "status": "healthy",
         "documents_in_store": document_store.count(),
@@ -65,4 +57,5 @@ async def health():
     }
 
 
+document_store.fail_unfinished()
 logger.info("AI Research Assistant API started.")

@@ -4,18 +4,21 @@ import { afterEach, expect, test, vi } from 'vitest'
 import App from './App'
 
 const doc = { doc_id: 'd1', doc_name: 'lease.pdf', total_pages: 4, processing_status: 'ready' }
+const user = { id: 7, email: 'riya@example.com', is_demo: false }
 const source = { id: 1, doc_id: 'd1', doc_name: 'lease.pdf', page_number: 3, text: 'Notice is 30 days.' }
 const sse = (events: [string, unknown][]) =>
   events.map(([type, data]) => `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`).join('')
 
-function mockApi(documents: object[], stream = '') {
-  const fetchMock = vi.fn(async (url: string, _init?: RequestInit) =>
-    url.endsWith('/ask/stream') ? new Response(stream) : Response.json({ documents }),
-  )
+function mockApi(documents: object[], stream = '', history: object[] = []) {
+  const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
+    if (url.endsWith('/auth/me')) return Response.json(user)
+    if (url.includes('/assistant/session/')) return Response.json({ history })
+    return url.endsWith('/ask/stream') ? new Response(stream) : Response.json({ documents })
+  })
   vi.stubGlobal('fetch', fetchMock)
   return fetchMock
 }
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => { vi.unstubAllGlobals(); localStorage.clear() })
 
 async function ask(question: string) {
   await screen.findByText('4 pages')
@@ -88,4 +91,41 @@ test('uploads a PDF dropped anywhere on the page', async () => {
   fireEvent.drop(window, { dataTransfer })
   expect(screen.queryByText('Drop your PDF')).not.toBeInTheDocument()
   await waitFor(() => expect(api.mock.calls.some(([url]) => url.endsWith('/documents/upload'))).toBe(true))
+})
+
+test('shows the login screen, explains a wrong password, then opens the workspace', async () => {
+  let attempts = 0
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/auth/me')) return Response.json({}, { status: 401 })
+    if (url.endsWith('/auth/login')) {
+      attempts += 1
+      return attempts === 1 ? Response.json({ detail: 'Wrong email or password.' }, { status: 401 }) : Response.json(user)
+    }
+    return Response.json({ documents: [doc], history: [] })
+  }))
+  render(<App />)
+  await userEvent.type(await screen.findByLabelText('Email'), 'riya@example.com')
+  await userEvent.type(screen.getByLabelText('Password'), 'correct horse')
+  await userEvent.click(screen.getByRole('button', { name: 'Log in' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Wrong email or password.')
+  await userEvent.click(screen.getByRole('button', { name: 'Log in' }))
+  expect(await screen.findByText('4 pages')).toBeInTheDocument()
+})
+
+test('brings back the saved chat with working citations', async () => {
+  mockApi([doc], '', [
+    { role: 'user', content: 'Notice period?', sources: [] },
+    { role: 'assistant', content: 'It is 30 days [1].', sources: [source] },
+  ])
+  render(<App />)
+  expect(await screen.findByRole('heading', { name: 'Notice period?' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /^Open source 1/ })).toBeInTheDocument()
+})
+
+test('returns to the login screen when the login has expired', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) =>
+    url.endsWith('/auth/me') ? Response.json(user) : Response.json({ detail: 'Please log in.' }, { status: 401 }),
+  ))
+  render(<App />)
+  expect(await screen.findByRole('button', { name: 'Try the demo' })).toBeInTheDocument()
 })

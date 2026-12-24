@@ -1,10 +1,9 @@
 """
 rag_pipeline.py - Document processing pipeline: extract → chunk → embed → index.
-Also handles semantic search and keyword search across FAISS indexes.
+Also handles semantic, keyword and hybrid search.
 """
 
 import os
-import json
 import re
 import time
 import numpy as np
@@ -16,9 +15,11 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 from google import genai
 from google.genai import types
 from google.genai.errors import APIError
+from sqlalchemy import delete, select
 
 from app.core.config import settings
 from app.core.logging import logger
+from app.db import Chunk, session
 from app.services.bm25 import bm25_scores
 
 EMBED_BATCH = 25
@@ -31,23 +32,22 @@ class RAGPipeline:
 
     def __init__(self):
         self.client = genai.Client(api_key=settings.GEMINI_API_KEY)
-        os.makedirs(settings.INDEX_DIR, exist_ok=True)
 
     # ── Text Extraction ───────────────────────────────────────────────────────
 
-    def extract_text_from_pdf(self, filepath: str) -> List[Dict]:
+    def extract_text_from_pdf(self, source) -> List[Dict]:
         """
-        Extract text page by page from a PDF.
+        Extract text page by page from a PDF (a path or an open file).
         Returns list of {"page": int, "text": str}
         """
-        reader = PdfReader(filepath)
+        reader = PdfReader(source)
         pages = []
         for i, page in enumerate(reader.pages):
             text = page.extract_text() or ""
             text = self._clean_text(text)
             if text.strip():
                 pages.append({"page": i + 1, "text": text})
-        logger.info(f"Extracted {len(pages)} pages from {filepath}")
+        logger.info(f"Extracted {len(pages)} pages")
         return pages
 
     def _clean_text(self, text: str) -> str:
@@ -120,10 +120,9 @@ class RAGPipeline:
 
     def build_index(self, doc_id: str, chunks: List[Dict], doc_name: str = "") -> int:
         """
-        Embed all chunks and build a FAISS index for a single document.
+        Embed all chunks of a document and save them with their vectors.
         The document name is embedded with each chunk, so that a passage such as a
         name and address at the top of a page is understood in context.
-        Saves index + metadata to disk.
         Returns number of chunks indexed.
         """
         title = os.path.splitext(doc_name)[0].replace("_", " ")
@@ -133,36 +132,35 @@ class RAGPipeline:
         vectors = np.array(embeddings, dtype="float32")
         faiss.normalize_L2(vectors)
 
-        dim = vectors.shape[1]
-        index = faiss.IndexFlatIP(dim)   # Cosine similarity via inner product
-        index.add(vectors)
-
-        index_path = os.path.join(settings.INDEX_DIR, f"{doc_id}.index")
-        meta_path  = os.path.join(settings.INDEX_DIR, f"{doc_id}.json")
-
-        faiss.write_index(index, index_path)
-        with open(meta_path, "w", encoding="utf-8") as f:
-            json.dump(chunks, f, ensure_ascii=False)
+        rows = [
+            Chunk(document_id=doc_id, position=i, page=c["page"], text=c["text"], embedding=v.tobytes())
+            for i, (c, v) in enumerate(zip(chunks, vectors))
+        ]
+        with session() as s:
+            s.execute(delete(Chunk).where(Chunk.document_id == doc_id))
+            s.add_all(rows)
 
         logger.info(f"Index built for doc {doc_id}: {len(chunks)} vectors")
         return len(chunks)
 
-    def delete_index(self, doc_id: str):
-        for ext in [".index", ".json"]:
-            path = os.path.join(settings.INDEX_DIR, f"{doc_id}{ext}")
-            if os.path.exists(path):
-                os.remove(path)
-
     # ── Search ────────────────────────────────────────────────────────────────
 
+    def _load_chunks(self, doc_id: str) -> List[Dict]:
+        with session() as s:
+            query = select(Chunk).where(Chunk.document_id == doc_id).order_by(Chunk.position)
+            return [
+                {"page": c.page, "chunk_index": c.position, "text": c.text, "embedding": c.embedding}
+                for c in s.scalars(query)
+            ]
+
     def _load_index(self, doc_id: str):
-        index_path = os.path.join(settings.INDEX_DIR, f"{doc_id}.index")
-        meta_path  = os.path.join(settings.INDEX_DIR, f"{doc_id}.json")
-        if not os.path.exists(index_path):
+        """Build the FAISS index in memory from the saved vectors."""
+        chunks = self._load_chunks(doc_id)
+        if not chunks:
             return None, []
-        index = faiss.read_index(index_path)
-        with open(meta_path, "r", encoding="utf-8") as f:
-            chunks = json.load(f)
+        vectors = np.array([np.frombuffer(c["embedding"], dtype="float32") for c in chunks])
+        index = faiss.IndexFlatIP(vectors.shape[1])   # Cosine similarity via inner product
+        index.add(vectors)
         return index, chunks
 
     def _semantic_scores(self, query: str, doc_ids: List[str]) -> List[Dict]:
@@ -199,7 +197,7 @@ class RAGPipeline:
 
     def keyword_search(self, query: str, doc_ids: List[str], top_k: int = 5) -> List[Dict]:
         """Rank chunks by exact words (BM25). Works without the embedding service."""
-        chunks = [(doc_id, c) for doc_id in doc_ids for c in self._load_index(doc_id)[1]]
+        chunks = [(doc_id, c) for doc_id in doc_ids for c in self._load_chunks(doc_id)]
         scores = bm25_scores(query, [c["text"] for _, c in chunks])
         return self._top([self._hit(d, c, s) for (d, c), s in zip(chunks, scores) if s > 0], top_k)
 
@@ -226,7 +224,7 @@ class RAGPipeline:
 
     def get_full_text(self, doc_id: str) -> str:
         """Return all chunks concatenated for summarization."""
-        _, chunks = self._load_index(doc_id)
+        chunks = self._load_chunks(doc_id)
         return "\n\n".join(c["text"] for c in chunks)
 
 

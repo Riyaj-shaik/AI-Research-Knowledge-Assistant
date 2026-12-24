@@ -1,6 +1,9 @@
-import type { AnswerEvent, DocumentInfo } from './types'
+import type { AnswerEvent, DocumentInfo, Turn, User } from './types'
 
-const BASE = import.meta.env.VITE_API_URL ?? '/api'
+// The web app and the API share one address, so the browser sends the login cookie by itself.
+const BASE = '/api'
+
+export const LOGGED_OUT = 'logged-out'
 
 async function request(path: string, init?: RequestInit): Promise<Response> {
   let response: Response
@@ -12,9 +15,38 @@ async function request(path: string, init?: RequestInit): Promise<Response> {
   }
   if (!response.ok) {
     const body = await response.json().catch(() => null)
+    if (response.status === 401 && !path.startsWith('/auth/')) window.dispatchEvent(new Event(LOGGED_OUT))
+    // FastAPI sends a list when a field is invalid.
+    if (response.status === 422 && path.startsWith('/auth/')) throw new Error('Check the email address and password, then try again.')
     throw new Error(typeof body?.detail === 'string' ? body.detail : `Request failed (${response.status}).`)
   }
   return response
+}
+
+const postJson = (path: string, body: object) =>
+  request(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+
+export async function currentUser(): Promise<User | null> {
+  const response = await fetch(`${BASE}/auth/me`).catch(() => null)
+  if (response?.status === 401) return null
+  if (!response?.ok) throw new Error('Cannot reach the server. Check that the API is running.')
+  return response.json()
+}
+
+export const logIn = async (email: string, password: string): Promise<User> =>
+  (await postJson('/auth/login', { email, password })).json()
+
+export const register = async (email: string, password: string): Promise<User> =>
+  (await postJson('/auth/register', { email, password })).json()
+
+export const startDemo = async (): Promise<User> => (await request('/auth/demo', { method: 'POST' })).json()
+
+export async function logOut(): Promise<void> {
+  await request('/auth/logout', { method: 'POST' })
+}
+
+export async function loadHistory(sessionId: string): Promise<Turn[]> {
+  return (await (await request(`/assistant/session/${sessionId}`)).json()).history
 }
 
 export async function listDocuments(): Promise<DocumentInfo[]> {
