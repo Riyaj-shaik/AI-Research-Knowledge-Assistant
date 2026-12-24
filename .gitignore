@@ -45,7 +45,8 @@ desktop.ini
 .coverage
 htmlcov/
 
-# TensorFlow
+# Trained models
 *.keras
+*.pt
 *.h5
 tokenizer.json

@@ -39,7 +39,7 @@ class Settings:
     ]
     MAX_VOCAB_SIZE: int        = 10000
     MAX_SEQUENCE_LENGTH: int   = 500
-    ML_MODEL_FILE: str         = "data/models/classifier.keras"
+    ML_MODEL_FILE: str         = "data/models/classifier.pt"
     TOKENIZER_FILE: str        = "data/models/tokenizer.json"
 
     # ── Logging ───────────────────────────────────────────────────────────────

@@ -1,34 +1,27 @@
 """
-classifier.py - TensorFlow text classification model for document categorization.
+classifier.py - PyTorch text classification model for document categorization.
 
 Pipeline:
-  1. Data preprocessing & feature engineering (TF-IDF style tokenization)
-  2. Model architecture (Embedding → GlobalAveragePooling → Dense)
-  3. Training with synthetic labeled data
-  4. Model evaluation
-  5. Model persistence (.keras + tokenizer.json)
-  6. Prediction API
+  1. Preprocess text and map words to ids
+  2. Average the word embeddings, then classify with a small feed-forward network
+  3. Train on a small built-in labeled dataset, holding out one example per category
+  4. Save and load the weights (.pt) and vocabulary (tokenizer.json)
 """
 
-import os
 import json
+import os
 import re
-import numpy as np
-from typing import Dict, List, Tuple, Optional
+from typing import Dict, List, Optional, Tuple
+
+import torch
+from torch import nn
 
 from app.core.config import settings
 from app.core.logging import logger
 
-# ── Lazy TensorFlow import to avoid slow startup ──────────────────────────────
-try:
-    import tensorflow as tf
-    from tensorflow.keras.models import Sequential, load_model
-    from tensorflow.keras.layers import Embedding, GlobalAveragePooling1D, Dense, Dropout
-    from tensorflow.keras.preprocessing.sequence import pad_sequences
-    TF_AVAILABLE = True
-except ImportError:
-    TF_AVAILABLE = False
-    logger.warning("TensorFlow not installed — classification will be unavailable.")
+PAD_ID = 0
+EPOCHS = 30
+BATCH_SIZE = 8
 
 
 # ── Synthetic Training Data ───────────────────────────────────────────────────
@@ -94,11 +87,37 @@ TRAINING_DATA: List[Tuple[str, str]] = [
 ]
 
 
+class TextClassifier(nn.Module):
+    """Mean of word embeddings → Dense(128) → Dense(64) → one score per category."""
+
+    def __init__(self, vocab_size: int, num_classes: int):
+        super().__init__()
+        # padding_idx leaves padding out of the average, so short texts are not diluted.
+        self.embedding = nn.EmbeddingBag(vocab_size, 64, mode="mean", padding_idx=PAD_ID)
+        self.layers = nn.Sequential(
+            nn.Linear(64, 128), nn.ReLU(), nn.Dropout(0.3),
+            nn.Linear(128, 64), nn.ReLU(), nn.Dropout(0.2),
+            nn.Linear(64, num_classes),
+        )
+
+    def forward(self, token_ids: torch.Tensor) -> torch.Tensor:
+        # Raw scores: CrossEntropyLoss applies softmax itself during training.
+        return self.layers(self.embedding(token_ids))
+
+
+def split_by_category(data: List[Tuple[str, str]]) -> Tuple[List[Tuple[str, str]], List[Tuple[str, str]]]:
+    """Hold out the last example of every category, so each one is both trained and validated."""
+    last = {label: i for i, (_, label) in enumerate(data)}
+    held_out = set(last.values())
+    train = [row for i, row in enumerate(data) if i not in held_out]
+    val = [row for i, row in enumerate(data) if i in held_out]
+    return train, val
+
+
 class DocumentClassifier:
 
     def __init__(self):
-        self.model: Optional[object]   = None
-        self.tokenizer: Optional[dict] = None
+        self.model: Optional[TextClassifier] = None
         self.categories = settings.CATEGORIES
         self.word_index: Dict[str, int] = {}
         self._load()
@@ -106,129 +125,91 @@ class DocumentClassifier:
     # ── Preprocessing ─────────────────────────────────────────────────────────
 
     def preprocess_text(self, text: str) -> str:
-        text = text.lower()
-        text = re.sub(r'[^a-z0-9\s]', ' ', text)
-        text = re.sub(r'\s+', ' ', text).strip()
-        return text
+        text = re.sub(r"[^a-z0-9\s]", " ", text.lower())
+        return re.sub(r"\s+", " ", text).strip()
 
-    def build_tokenizer(self, texts: List[str]) -> Dict[str, int]:
-        """Build a simple word-index vocabulary."""
+    def build_vocabulary(self, texts: List[str]) -> Dict[str, int]:
         word_counts: Dict[str, int] = {}
         for text in texts:
             for word in text.split():
                 word_counts[word] = word_counts.get(word, 0) + 1
+        most_common = sorted(word_counts, key=word_counts.get, reverse=True)
+        words = most_common[:settings.MAX_VOCAB_SIZE - 1]
+        return {"<PAD>": PAD_ID, **{word: i for i, word in enumerate(words, start=1)}}
 
-        sorted_words = sorted(word_counts.items(), key=lambda x: x[1], reverse=True)
-        word_index = {"<PAD>": 0, "<UNK>": 1}
-        for word, _ in sorted_words[:settings.MAX_VOCAB_SIZE - 2]:
-            word_index[word] = len(word_index)
-        return word_index
-
-    def texts_to_sequences(self, texts: List[str]) -> List[List[int]]:
-        sequences = []
-        for text in texts:
-            seq = [self.word_index.get(word, 1) for word in text.split()]
-            sequences.append(seq)
-        return sequences
-
-    def pad(self, sequences: List[List[int]]) -> np.ndarray:
-        if not TF_AVAILABLE:
-            # Manual padding
-            result = np.zeros((len(sequences), settings.MAX_SEQUENCE_LENGTH), dtype=np.int32)
-            for i, seq in enumerate(sequences):
-                trunc = seq[:settings.MAX_SEQUENCE_LENGTH]
-                result[i, :len(trunc)] = trunc
-            return result
-        return pad_sequences(
-            sequences,
-            maxlen=settings.MAX_SEQUENCE_LENGTH,
-            padding="post",
-            truncating="post"
-        )
-
-    # ── Model Architecture ────────────────────────────────────────────────────
-
-    def build_model(self, vocab_size: int, num_classes: int) -> "tf.keras.Model":
-        model = Sequential([
-            Embedding(vocab_size, 64, input_length=settings.MAX_SEQUENCE_LENGTH),
-            GlobalAveragePooling1D(),
-            Dense(128, activation="relu"),
-            Dropout(0.3),
-            Dense(64, activation="relu"),
-            Dropout(0.2),
-            Dense(num_classes, activation="softmax"),
-        ])
-        model.compile(
-            optimizer="adam",
-            loss="sparse_categorical_crossentropy",
-            metrics=["accuracy"]
-        )
-        return model
+    def encode(self, texts: List[str], word_index: Dict[str, int]) -> torch.Tensor:
+        """Texts → padded tensor of word ids. Words outside the vocabulary are skipped."""
+        rows = [
+            [word_index[w] for w in self.preprocess_text(text).split() if w in word_index]
+            [:settings.MAX_SEQUENCE_LENGTH]
+            for text in texts
+        ]
+        width = max(1, max(len(row) for row in rows))
+        return torch.tensor([row + [PAD_ID] * (width - len(row)) for row in rows], dtype=torch.long)
 
     # ── Training ──────────────────────────────────────────────────────────────
 
-    def train(self):
-        if not TF_AVAILABLE:
-            raise RuntimeError("TensorFlow is not installed.")
+    def train(self) -> Dict[str, float]:
+        logger.info("Starting PyTorch classifier training...")
+        torch.manual_seed(42)
 
-        logger.info("Starting TensorFlow classifier training...")
+        train_rows, val_rows = split_by_category(TRAINING_DATA)
+        # The vocabulary comes from training rows only, so validation stays unseen.
+        word_index = self.build_vocabulary([self.preprocess_text(t) for t, _ in train_rows])
+        X_train = self.encode([t for t, _ in train_rows], word_index)
+        X_val = self.encode([t for t, _ in val_rows], word_index)
+        y_train = torch.tensor([self.categories.index(label) for _, label in train_rows])
+        y_val = torch.tensor([self.categories.index(label) for _, label in val_rows])
 
-        texts  = [self.preprocess_text(t) for t, _ in TRAINING_DATA]
-        labels = [self.categories.index(l) for _, l in TRAINING_DATA]
+        model = TextClassifier(len(word_index), len(self.categories))
+        optimizer = torch.optim.Adam(model.parameters(), lr=0.005)
+        loss_fn = nn.CrossEntropyLoss()
 
-        self.word_index = self.build_tokenizer(texts)
-        sequences = self.texts_to_sequences(texts)
-        X = self.pad(sequences)
-        y = np.array(labels)
+        model.train()
+        for _ in range(EPOCHS):
+            for batch in torch.randperm(len(X_train)).split(BATCH_SIZE):
+                optimizer.zero_grad()
+                loss = loss_fn(model(X_train[batch]), y_train[batch])
+                loss.backward()
+                optimizer.step()
 
-        # Train/validation split
-        split = int(0.85 * len(X))
-        X_train, X_val = X[:split], X[split:]
-        y_train, y_val = y[:split], y[split:]
+        model.eval()
+        with torch.inference_mode():
+            train_acc = (model(X_train).argmax(dim=1) == y_train).float().mean().item()
+            val_acc = (model(X_val).argmax(dim=1) == y_val).float().mean().item()
+        logger.info(f"Training complete — Accuracy: {train_acc:.3f} | Val Accuracy: {val_acc:.3f}")
 
-        vocab_size  = min(len(self.word_index), settings.MAX_VOCAB_SIZE)
-        num_classes = len(self.categories)
-
-        self.model = self.build_model(vocab_size, num_classes)
-
-        history = self.model.fit(
-            X_train, y_train,
-            epochs=30,
-            batch_size=8,
-            validation_data=(X_val, y_val),
-            verbose=0
-        )
-
-        final_acc = history.history["accuracy"][-1]
-        val_acc   = history.history.get("val_accuracy", [0])[-1]
-        logger.info(f"Training complete — Accuracy: {final_acc:.3f} | Val Accuracy: {val_acc:.3f}")
-
+        # Swap in the finished model only now, so requests never see a half-trained one.
+        self.word_index, self.model = word_index, model
         self._save()
-        return {"train_accuracy": float(final_acc), "val_accuracy": float(val_acc)}
+        return {"train_accuracy": train_acc, "val_accuracy": val_acc}
 
     # ── Persistence ───────────────────────────────────────────────────────────
 
     def _save(self):
-        os.makedirs(settings.MODEL_DIR, exist_ok=True)
-        self.model.save(settings.ML_MODEL_FILE)
-        with open(settings.TOKENIZER_FILE, "w") as f:
+        os.makedirs(os.path.dirname(settings.ML_MODEL_FILE), exist_ok=True)
+        torch.save(self.model.state_dict(), settings.ML_MODEL_FILE)
+        with open(settings.TOKENIZER_FILE, "w", encoding="utf-8") as f:
             json.dump(self.word_index, f)
         logger.info(f"Model saved to {settings.ML_MODEL_FILE}")
 
     def _load(self):
-        if not TF_AVAILABLE:
+        if not (os.path.exists(settings.ML_MODEL_FILE) and os.path.exists(settings.TOKENIZER_FILE)):
             return
-        if os.path.exists(settings.ML_MODEL_FILE) and os.path.exists(settings.TOKENIZER_FILE):
-            try:
-                self.model = load_model(settings.ML_MODEL_FILE)
-                with open(settings.TOKENIZER_FILE, "r") as f:
-                    self.word_index = json.load(f)
-                logger.info("Classifier model loaded from disk.")
-            except Exception as e:
-                logger.warning(f"Could not load classifier model: {e}")
+        try:
+            with open(settings.TOKENIZER_FILE, "r", encoding="utf-8") as f:
+                word_index = json.load(f)
+            model = TextClassifier(len(word_index), len(self.categories))
+            # weights_only stops a tampered file from running code when it is loaded.
+            model.load_state_dict(torch.load(settings.ML_MODEL_FILE, weights_only=True))
+            model.eval()
+            self.word_index, self.model = word_index, model
+            logger.info("Classifier model loaded from disk.")
+        except Exception as e:
+            logger.warning(f"Could not load classifier model: {e}")
 
     def is_trained(self) -> bool:
-        return self.model is not None and bool(self.word_index)
+        return self.model is not None
 
     # ── Prediction ────────────────────────────────────────────────────────────
 
@@ -236,25 +217,17 @@ class DocumentClassifier:
         if not self.is_trained():
             raise RuntimeError("Model not trained yet. Call /ml/train first.")
 
-        cleaned = self.preprocess_text(text[:3000])
-        seq     = self.texts_to_sequences([cleaned])
-        X       = self.pad(seq)
+        with torch.inference_mode():
+            scores = self.model(self.encode([text[:3000]], self.word_index))[0]
+            probs = torch.softmax(scores, dim=0).tolist()
 
-        probs = self.model.predict(X, verbose=0)[0]
-        pred_idx   = int(np.argmax(probs))
-        confidence = float(probs[pred_idx])
-        category   = self.categories[pred_idx]
-
-        all_scores = {
-            cat: round(float(probs[i]), 4)
-            for i, cat in enumerate(self.categories)
-        }
-
-        logger.info(f"Classification: {category} ({confidence:.3f})")
+        best = max(range(len(probs)), key=probs.__getitem__)
+        category = self.categories[best]
+        logger.info(f"Classification: {category} ({probs[best]:.3f})")
         return {
             "category": category,
-            "confidence": round(confidence, 4),
-            "all_scores": all_scores
+            "confidence": round(probs[best], 4),
+            "all_scores": {cat: round(p, 4) for cat, p in zip(self.categories, probs)},
         }
 
 

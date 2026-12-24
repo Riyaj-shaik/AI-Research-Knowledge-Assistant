@@ -1,9 +1,10 @@
 """
-ml.py - TensorFlow model training and document classification endpoints.
+ml.py - PyTorch model training and document classification endpoints.
 """
 
 from fastapi import APIRouter, HTTPException, BackgroundTasks
 
+from app.core.config import settings
 from app.models.schemas import ClassifyResponse
 from app.ml.classifier import document_classifier
 from app.services.document_store import document_store
@@ -13,10 +14,10 @@ from app.core.logging import logger
 router = APIRouter(prefix="/ml", tags=["ML Classification"])
 
 
-@router.post("/train", summary="Train the TensorFlow document classifier")
+@router.post("/train", summary="Train the PyTorch document classifier")
 async def train_classifier(background_tasks: BackgroundTasks):
     """
-    Train the TensorFlow text classification model on the built-in labeled dataset.
+    Train the PyTorch text classification model on the built-in labeled dataset.
     Training runs in the background. Check /ml/status to monitor.
     """
     def _train():
@@ -34,7 +35,7 @@ async def train_classifier(background_tasks: BackgroundTasks):
 async def classifier_status():
     return {
         "is_trained": document_classifier.is_trained(),
-        "model_file": "data/models/classifier.keras",
+        "model_file": settings.ML_MODEL_FILE,
         "categories": document_classifier.categories,
         "vocab_size": len(document_classifier.word_index),
     }
@@ -43,7 +44,7 @@ async def classifier_status():
 @router.post("/classify/{doc_id}", response_model=ClassifyResponse, summary="Classify a document")
 async def classify_document(doc_id: str):
     """
-    Classify a document into one of the predefined categories using the trained TF model.
+    Classify a document into one of the predefined categories using the trained PyTorch model.
     """
     if not document_classifier.is_trained():
         raise HTTPException(

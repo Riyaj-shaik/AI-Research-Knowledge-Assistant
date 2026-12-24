@@ -19,7 +19,7 @@ app = FastAPI(
     description=(
         "A production-ready RAG-powered API for intelligent document management, "
         "semantic search, question answering with citations, document comparison, "
-        "summarization, and TensorFlow document classification."
+        "summarization, and PyTorch document classification."
     ),
     version="1.0.0",
     docs_url="/docs",
