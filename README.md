@@ -2,6 +2,10 @@
 
 Upload PDFs, ask questions and get answers that link to the exact page they came from.
 
+**[Open the live app](https://pdf-research-assistant-onnc.onrender.com)** and choose **Try the demo**. No account is needed. The free server sleeps when unused, so the first visit can take about a minute.
+
+![An answer with numbered citations next to the cited PDF page](docs/screenshot.png)
+
 Built with React, TypeScript, FastAPI, PostgreSQL, Google Gemini, FAISS and PyTorch.
 
 ## How it works
@@ -63,8 +67,10 @@ Open http://localhost:5173. No database setup is needed: without `DATABASE_URL`,
 The `Dockerfile` builds the web app and the API into one image, served at one address.
 
 1. Create a free PostgreSQL database, for example on [Neon](https://neon.tech), and copy its address.
-2. On [Render](https://render.com), choose **New → Blueprint** and select this repository. It reads `render.yaml`.
-3. Enter `GEMINI_API_KEY` and `DATABASE_URL` when asked.
+2. On [Render](https://render.com), choose **New → Web Service**, select this repository, then **Docker** and the free plan.
+3. Add `GEMINI_API_KEY`, `DATABASE_URL`, a random `SECRET_KEY` and `COOKIE_SECURE=true`.
+
+`render.yaml` has the same settings for Render Blueprints.
 
 ## API
 
