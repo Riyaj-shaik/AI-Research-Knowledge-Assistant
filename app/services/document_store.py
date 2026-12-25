@@ -1,69 +1,76 @@
 """
-document_store.py - Manages document metadata persistence and retrieval.
+document_store.py - Stores documents. Every read for a request is limited to one user.
 """
 
-import json
-import os
-from datetime import datetime
-from typing import Dict, Optional, List
+from typing import List, Optional
 
-from app.core.config import settings
-from app.core.logging import logger
+from sqlalchemy import delete, func, select, update
+
+from app.db import Document, session
+
+
+def _to_dict(d: Document) -> dict:
+    return {
+        "doc_id": d.id,
+        "doc_name": d.name,
+        "upload_timestamp": d.created_at.isoformat() + "Z",
+        "total_pages": d.total_pages,
+        "total_chunks": d.total_chunks,
+        "processing_status": d.status,
+        "file_size_kb": d.size_kb,
+        "category": d.category,
+        "category_confidence": d.category_confidence,
+        "query_count": d.query_count,
+    }
 
 
 class DocumentStore:
-    """
-    Lightweight JSON-backed metadata store for uploaded documents.
-    """
 
-    def __init__(self):
-        self._file = settings.METADATA_FILE
-        os.makedirs(os.path.dirname(self._file), exist_ok=True)
-        self._data: Dict[str, dict] = self._load()
+    def add(self, user_id: int, doc_id: str, name: str, pdf: bytes) -> dict:
+        with session() as s:
+            document = Document(id=doc_id, user_id=user_id, name=name, pdf=pdf, size_kb=round(len(pdf) / 1024, 2))
+            s.add(document)
+            s.flush()
+            return _to_dict(document)
 
-    def _load(self) -> dict:
-        if os.path.exists(self._file):
-            try:
-                with open(self._file, "r", encoding="utf-8") as f:
-                    return json.load(f)
-            except Exception as e:
-                logger.warning(f"Could not load metadata store: {e}")
-        return {}
+    def get(self, user_id: int, doc_id: str) -> Optional[dict]:
+        with session() as s:
+            document = s.scalar(select(Document).where(Document.id == doc_id, Document.user_id == user_id))
+            return _to_dict(document) if document else None
 
-    def _save(self):
-        with open(self._file, "w", encoding="utf-8") as f:
-            json.dump(self._data, f, indent=2, ensure_ascii=False)
+    def get_pdf(self, user_id: int, doc_id: str) -> Optional[bytes]:
+        with session() as s:
+            return s.scalar(select(Document.pdf).where(Document.id == doc_id, Document.user_id == user_id))
 
-    def add(self, doc_id: str, metadata: dict):
-        self._data[doc_id] = metadata
-        self._save()
-        logger.info(f"Document registered: {doc_id} — {metadata.get('doc_name')}")
+    def all(self, user_id: int) -> List[dict]:
+        with session() as s:
+            query = select(Document).where(Document.user_id == user_id).order_by(Document.created_at)
+            return [_to_dict(d) for d in s.scalars(query)]
 
-    def get(self, doc_id: str) -> Optional[dict]:
-        return self._data.get(doc_id)
-
-    def all(self) -> List[dict]:
-        return list(self._data.values())
-
-    def update(self, doc_id: str, fields: dict):
-        if doc_id in self._data:
-            self._data[doc_id].update(fields)
-            self._save()
-
-    def delete(self, doc_id: str) -> bool:
-        if doc_id in self._data:
-            del self._data[doc_id]
-            self._save()
-            logger.info(f"Document deleted from store: {doc_id}")
-            return True
-        return False
-
-    def exists(self, doc_id: str) -> bool:
-        return doc_id in self._data
+    def delete(self, user_id: int, doc_id: str) -> bool:
+        """Also deletes the document's passages, through the foreign key."""
+        with session() as s:
+            result = s.execute(delete(Document).where(Document.id == doc_id, Document.user_id == user_id))
+            return result.rowcount > 0
 
     def count(self) -> int:
-        return len(self._data)
+        with session() as s:
+            return s.scalar(select(func.count()).select_from(Document))
+
+    # ── Used by background processing, after the owner was checked ────────────
+
+    def update(self, doc_id: str, **fields):
+        with session() as s:
+            s.execute(update(Document).where(Document.id == doc_id).values(**fields))
+
+    def record_question(self, doc_ids: List[str]):
+        with session() as s:
+            s.execute(update(Document).where(Document.id.in_(doc_ids)).values(query_count=Document.query_count + 1))
+
+    def fail_unfinished(self):
+        """Processing runs inside the server, so a restart ends it. Do not leave it 'processing' forever."""
+        with session() as s:
+            s.execute(update(Document).where(Document.status.in_(["pending", "processing"])).values(status="failed"))
 
 
-# Singleton instance
 document_store = DocumentStore()

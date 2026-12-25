@@ -75,8 +75,8 @@ class AIService:
 
         answer = self._call_gemini(system_prompt, user_prompt, temperature=0.1)
 
-        # Confidence based on top chunk score
-        top_score = max(c.get("score", 0) for c in context_chunks)
+        # Confidence based on the closest chunk. Hybrid scores are relative, so use similarity.
+        top_score = max(c.get("similarity", c.get("score", 0)) for c in context_chunks)
         confidence = min(round(float(top_score), 3), 1.0)
 
         logger.info(f"QA completed. Confidence: {confidence}")

@@ -1,0 +1,421 @@
+[
+  {
+    "question": "How many casual leaves do I get in a year?",
+    "document": "01_Leave_and_Attendance_Policy.pdf",
+    "evidence": [
+      "12 casual-leave days",
+      "Casual leave: 12 days"
+    ],
+    "split": "test"
+  },
+  {
+    "question": "What happens to my unused CL at the end of the year?",
+    "document": "01_Leave_and_Attendance_Policy.pdf",
+    "evidence": [
+      "Unused casual leave lapses",
+      "lapses 31 December"
+    ],
+    "split": "tune"
+  },
+  {
+    "question": "When do I need a doctor's note?",
+    "document": "01_Leave_and_Attendance_Policy.pdf",
+    "evidence": [
+      "medical certificate is required",
+      "certificate required for 3"
+    ],
+    "split": "test"
+  },
+  {
+    "question": "Can someone else inform my manager if I am too ill to call?",
+    "document": "01_Leave_and_Attendance_Policy.pdf",
+    "evidence": [
+      "family member or representative"
+    ],
+    "split": "tune"
+  },
+  {
+    "question": "I will be 20 minutes late, do I have to tell anyone?",
+    "document": "01_Leave_and_Attendance_Policy.pdf",
+    "evidence": [
+      "late by more than 15 minutes",
+      "Late arrival over 15 minutes"
+    ],
+    "split": "test"
+  },
+  {
+    "question": "Can I mark attendance for a colleague?",
+    "document": "01_Leave_and_Attendance_Policy.pdf",
+    "evidence": [
+      "must not record attendance on behalf"
+    ],
+    "split": "test"
+  },
+  {
+    "question": "Can I take leave after I resign?",
+    "document": "01_Leave_and_Attendance_Policy.pdf",
+    "evidence": [
+      "Leave during a notice period requires"
+    ],
+    "split": "tune"
+  },
+  {
+    "question": "If a public holiday is on Sunday do we get Monday off?",
+    "document": "01_Leave_and_Attendance_Policy.pdf",
+    "evidence": [
+      "holiday falling on a weekend"
+    ],
+    "split": "test"
+  },
+  {
+    "question": "How early should I apply for a planned vacation?",
+    "document": "01_Leave_and_Attendance_Policy.pdf",
+    "evidence": [
+      "request at least 2 working days"
+    ],
+    "split": "tune"
+  },
+  {
+    "question": "Is SL encashable?",
+    "document": "01_Leave_and_Attendance_Policy.pdf",
+    "evidence": [
+      "Unused sick leave is not encashable",
+      "certificate required for 3"
+    ],
+    "split": "test"
+  },
+  {
+    "question": "Does applying for leave mean it is approved?",
+    "document": "01_Leave_and_Attendance_Policy.pdf",
+    "evidence": [
+      "Submitting a request does not mean it is approved"
+    ],
+    "split": "test"
+  },
+  {
+    "question": "Which days must hybrid employees be in the office?",
+    "document": "02_Remote_Work_and_Hybrid_Policy.pdf",
+    "evidence": [
+      "Tuesday and Wednesday are fixed",
+      "Tuesday and Wednesday fixed"
+    ],
+    "split": "tune"
+  },
+  {
+    "question": "How many days can I work from home each month?",
+    "document": "02_Remote_Work_and_Hybrid_Policy.pdf",
+    "evidence": [
+      "up to 4 remote-work days",
+      "maximum 4 days/month"
+    ],
+    "split": "test"
+  },
+  {
+    "question": "Can I save up unused WFH days for next month?",
+    "document": "02_Remote_Work_and_Hybrid_Policy.pdf",
+    "evidence": [
+      "cannot be carried forward or accumulated",
+      "prior approval required, no carry-forward"
+    ],
+    "split": "tune"
+  },
+  {
+    "question": "My manager never responded to my remote request, can I stay home?",
+    "document": "02_Remote_Work_and_Hybrid_Policy.pdf",
+    "evidence": [
+      "If no decision is recorded"
+    ],
+    "split": "test"
+  },
+  {
+    "question": "Can my kids use my work laptop?",
+    "document": "02_Remote_Work_and_Hybrid_Policy.pdf",
+    "evidence": [
+      "must not allow family members"
+    ],
+    "split": "test"
+  },
+  {
+    "question": "Is it okay to print confidential files at home?",
+    "document": "02_Remote_Work_and_Hybrid_Policy.pdf",
+    "evidence": [
+      "Printing confidential documents at home"
+    ],
+    "split": "tune"
+  },
+  {
+    "question": "Can an approved remote day be cancelled?",
+    "document": "02_Remote_Work_and_Hybrid_Policy.pdf",
+    "evidence": [
+      "Managers may modify or cancel"
+    ],
+    "split": "test"
+  },
+  {
+    "question": "What is the default work arrangement?",
+    "document": "02_Remote_Work_and_Hybrid_Policy.pdf",
+    "evidence": [
+      "default arrangement is on-site",
+      "Default: on-site"
+    ],
+    "split": "tune"
+  },
+  {
+    "question": "What should I do if my internet goes down while working remotely?",
+    "document": "02_Remote_Work_and_Hybrid_Policy.pdf",
+    "evidence": [
+      "if connectivity or other issues"
+    ],
+    "split": "test"
+  },
+  {
+    "question": "What details go in a remote work request?",
+    "document": "02_Remote_Work_and_Hybrid_Policy.pdf",
+    "evidence": [
+      "stating date(s)"
+    ],
+    "split": "test"
+  },
+  {
+    "question": "How much is paid per km for my own car?",
+    "document": "03_Travel_and_Expense_Reimbursement_Policy.pdf",
+    "evidence": [
+      "Rs. 14 per kilometre",
+      "Rs. 14/km"
+    ],
+    "split": "tune"
+  },
+  {
+    "question": "What is the two-wheeler rate?",
+    "document": "03_Travel_and_Expense_Reimbursement_Policy.pdf",
+    "evidence": [
+      "Rs. 6 per kilometre",
+      "Rs. 6/km"
+    ],
+    "split": "test"
+  },
+  {
+    "question": "Can I claim my daily commute?",
+    "document": "03_Travel_and_Expense_Reimbursement_Policy.pdf",
+    "evidence": [
+      "home and their normal base office",
+      "Home-to-base-office"
+    ],
+    "split": "tune"
+  },
+  {
+    "question": "What is the deadline for submitting expense claims?",
+    "document": "03_Travel_and_Expense_Reimbursement_Policy.pdf",
+    "evidence": [
+      "within 10 calendar days"
+    ],
+    "split": "test"
+  },
+  {
+    "question": "How long until I get my money back after a trip?",
+    "document": "03_Travel_and_Expense_Reimbursement_Policy.pdf",
+    "evidence": [
+      "within 15 business days"
+    ],
+    "split": "test"
+  },
+  {
+    "question": "Will the company pay for beer at dinner?",
+    "document": "03_Travel_and_Expense_Reimbursement_Policy.pdf",
+    "evidence": [
+      "Alcohol, personal shopping"
+    ],
+    "split": "tune"
+  },
+  {
+    "question": "Can I fly business class within India?",
+    "document": "03_Travel_and_Expense_Reimbursement_Policy.pdf",
+    "evidence": [
+      "economy class"
+    ],
+    "split": "test"
+  },
+  {
+    "question": "Is the hotel minibar covered?",
+    "document": "03_Travel_and_Expense_Reimbursement_Policy.pdf",
+    "evidence": [
+      "minibar charges"
+    ],
+    "split": "tune"
+  },
+  {
+    "question": "Can I add a few personal days to a work trip and claim them?",
+    "document": "03_Travel_and_Expense_Reimbursement_Policy.pdf",
+    "evidence": [
+      "Personal travel extensions"
+    ],
+    "split": "test"
+  },
+  {
+    "question": "Who approves business travel before booking?",
+    "document": "03_Travel_and_Expense_Reimbursement_Policy.pdf",
+    "evidence": [
+      "must be approved by the reporting manager before booking"
+    ],
+    "split": "test"
+  },
+  {
+    "question": "Can I split a large bill into two smaller claims?",
+    "document": "03_Travel_and_Expense_Reimbursement_Policy.pdf",
+    "evidence": [
+      "must not split transactions"
+    ],
+    "split": "tune"
+  },
+  {
+    "question": "The client bought lunch, can I still claim a meal?",
+    "document": "03_Travel_and_Expense_Reimbursement_Policy.pdf",
+    "evidence": [
+      "duplicate meal expense"
+    ],
+    "split": "test"
+  },
+  {
+    "question": "What are the data classification levels?",
+    "document": "04_Information_Security_and_Acceptable_Use_Policy.pdf",
+    "evidence": [
+      "Public, Internal, Confidential, or Restricted"
+    ],
+    "split": "tune"
+  },
+  {
+    "question": "I got an MFA prompt I did not request. What now?",
+    "document": "04_Information_Security_and_Acceptable_Use_Policy.pdf",
+    "evidence": [
+      "Never approve an unexpected MFA prompt"
+    ],
+    "split": "test"
+  },
+  {
+    "question": "Can I paste client documents into ChatGPT?",
+    "document": "04_Information_Security_and_Acceptable_Use_Policy.pdf",
+    "evidence": [
+      "source code, or client documents into an AI service",
+      "unapproved AI tools"
+    ],
+    "split": "test"
+  },
+  {
+    "question": "Is it safe to use airport wifi for work?",
+    "document": "04_Information_Security_and_Acceptable_Use_Policy.pdf",
+    "evidence": [
+      "public Wi-Fi"
+    ],
+    "split": "tune"
+  },
+  {
+    "question": "I lost my phone with work email, who do I report to?",
+    "document": "04_Information_Security_and_Acceptable_Use_Policy.pdf",
+    "evidence": [
+      "lost devices to the IT Security helpdesk",
+      "Report phishing, lost devices"
+    ],
+    "split": "test"
+  },
+  {
+    "question": "What should an incident report include?",
+    "document": "04_Information_Security_and_Acceptable_Use_Policy.pdf",
+    "evidence": [
+      "Include what happened"
+    ],
+    "split": "tune"
+  },
+  {
+    "question": "Can I install my own software on the company laptop?",
+    "document": "04_Information_Security_and_Acceptable_Use_Policy.pdf",
+    "evidence": [
+      "install unapproved software"
+    ],
+    "split": "test"
+  },
+  {
+    "question": "Can I check personal email or shop online on a work computer?",
+    "document": "04_Information_Security_and_Acceptable_Use_Policy.pdf",
+    "evidence": [
+      "Limited personal use is permitted"
+    ],
+    "split": "test"
+  },
+  {
+    "question": "Should I delete a phishing mail and look into it myself?",
+    "document": "04_Information_Security_and_Acceptable_Use_Policy.pdf",
+    "evidence": [
+      "Do not attempt to investigate or delete evidence"
+    ],
+    "split": "tune"
+  },
+  {
+    "question": "How long is probation?",
+    "document": "05_Employee_Handbook.pdf",
+    "evidence": [
+      "3-month probation",
+      "Probation: normally 3 months"
+    ],
+    "split": "test"
+  },
+  {
+    "question": "What are the office timings?",
+    "document": "05_Employee_Handbook.pdf",
+    "evidence": [
+      "9:30 a.m. to 6:30 p.m.",
+      "9:30 a.m.6:30 p.m."
+    ],
+    "split": "tune"
+  },
+  {
+    "question": "How often are performance reviews held?",
+    "document": "05_Employee_Handbook.pdf",
+    "evidence": [
+      "Performance reviews generally occur quarterly",
+      "Performance reviews: generally quarterly"
+    ],
+    "split": "test"
+  },
+  {
+    "question": "I have a complaint about my own manager, where do I go?",
+    "document": "05_Employee_Handbook.pdf",
+    "evidence": [
+      "may contact HR directly",
+      "contact HR directly"
+    ],
+    "split": "test"
+  },
+  {
+    "question": "What do I need to return when I leave the company?",
+    "document": "05_Employee_Handbook.pdf",
+    "evidence": [
+      "returned when requested or when employment ends",
+      "return company property"
+    ],
+    "split": "tune"
+  },
+  {
+    "question": "Will the company sponsor a paid course?",
+    "document": "05_Employee_Handbook.pdf",
+    "evidence": [
+      "Training requiring payment"
+    ],
+    "split": "test"
+  },
+  {
+    "question": "What does a new joiner have to complete?",
+    "document": "05_Employee_Handbook.pdf",
+    "evidence": [
+      "identity and employment documentation"
+    ],
+    "split": "tune"
+  },
+  {
+    "question": "Do I need permission to work overtime?",
+    "document": "05_Employee_Handbook.pdf",
+    "evidence": [
+      "Overtime or work outside normal hours"
+    ],
+    "split": "test"
+  }
+]

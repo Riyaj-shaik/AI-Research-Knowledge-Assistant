@@ -134,6 +134,7 @@ class AnalyticsResponse(BaseModel):
 class ConversationTurn(BaseModel):
     role: str       # "user" | "assistant"
     content: str
+    sources: List[dict] = []    # Passages behind an answer
     timestamp: str
 
 

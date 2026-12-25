@@ -11,16 +11,17 @@ interface Props {
   onToggle: (docId: string) => void
   onUpload: (files: File[]) => void
   onRemove: (docId: string) => void
+  onRetry: (docId: string) => void
 }
 
 function describe(doc: DocumentInfo): string {
-  if (doc.processing_status === 'failed') return 'Could not be read. Remove it and try again.'
+  if (doc.processing_status === 'failed') return 'Processing failed'
   if (doc.processing_status !== 'ready') return 'Reading…'
   return `${doc.total_pages} ${doc.total_pages === 1 ? 'page' : 'pages'}`
 }
 
 export function DocumentPanel(props: Props) {
-  const { documents, loading, uploading, error, excluded, onToggle, onUpload, onRemove } = props
+  const { documents, loading, uploading, error, excluded, onToggle, onUpload, onRemove, onRetry } = props
   const input = useRef<HTMLInputElement>(null)
   const [confirming, setConfirming] = useState<string | null>(null)
 
@@ -82,6 +83,16 @@ export function DocumentPanel(props: Props) {
                 </div>
                 <div className="mt-1 flex items-center justify-between gap-2 pl-8 text-sm">
                   <span className={failed ? 'text-danger' : 'text-muted'}>{describe(doc)}</span>
+                  {failed && (
+                    <button
+                      type="button"
+                      aria-label={`Try again with ${doc.doc_name}`}
+                      onClick={() => onRetry(doc.doc_id)}
+                      className="-m-2 ml-auto p-2 font-bold hover:underline"
+                    >
+                      Try again
+                    </button>
+                  )}
                   <button
                     type="button"
                     aria-label={`${confirming === doc.doc_id ? 'Confirm removing' : 'Remove'} ${doc.doc_name}`}

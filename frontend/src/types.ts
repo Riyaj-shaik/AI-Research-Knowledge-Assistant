@@ -1,3 +1,9 @@
+export interface User {
+  id: number
+  email: string
+  is_demo: boolean
+}
+
 export type ProcessingStatus = 'pending' | 'processing' | 'ready' | 'failed'
 
 export interface DocumentInfo {
@@ -23,6 +29,13 @@ export interface Message {
   sources: Source[]
   status: 'streaming' | 'done' | 'stopped' | 'error'
   error?: string
+}
+
+/** One saved turn, from GET /assistant/session/{id}. */
+export interface Turn {
+  role: 'user' | 'assistant'
+  content: string
+  sources: Source[]
 }
 
 /** Events sent by POST /assistant/ask/stream. */

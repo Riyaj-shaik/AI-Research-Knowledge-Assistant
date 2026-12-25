@@ -1,147 +1,97 @@
-# 🔬 AI Research & Knowledge Assistant
+# AI Research & Knowledge Assistant
 
-A production-ready REST API for intelligent document management, semantic search, RAG-powered question answering with citations, document comparison, summarization, and PyTorch document classification — built with **FastAPI**, **Google Gemini**, and **FAISS**.
+Upload PDFs, ask questions and get answers that link to the exact page they came from.
 
----
+**[Open the live app](https://pdf-research-assistant-onnc.onrender.com)** and choose **Try the demo**. No account is needed. The free server sleeps when unused, so the first visit can take about a minute.
 
-## 🏗️ Architecture
+![An answer with numbered citations next to the cited PDF page](docs/screenshot.png)
 
-```
-┌─────────────────────────────────────────────────────────┐
-│                    FastAPI REST API                      │
-├──────────┬──────────┬───────────┬────────┬─────────────┤
-│ /docs    │ /search  │/assistant │  /ml   │ /analytics  │
-│ upload   │ semantic │   ask     │ train  │   stats     │
-│ list     │ keyword  │ summarize │classify│             │
-│ delete   │ hybrid   │ compare   │        │             │
-└────┬─────┴────┬─────┴─────┬─────┴───┬────┴─────────────┘
-     │          │           │         │
-     ▼          ▼           ▼         ▼
-┌─────────┐ ┌────────┐ ┌────────┐ ┌──────────────┐
-│Document │ │ FAISS  │ │Gemini  │ │  PyTorch     │
-│  Store  │ │ Index  │ │  LLM   │ │  Classifier  │
-│(JSON DB)│ │(Vector)│ │  API   │ │   (.pt)      │
-└─────────┘ └────────┘ └────────┘ └──────────────┘
-```
+Built with React, TypeScript, FastAPI, PostgreSQL, Google Gemini, FAISS and PyTorch.
 
----
-
-## 📁 Project Structure
+## How it works
 
 ```
-ai-research-assistant/
-│
-├── main.py                          # FastAPI app entry point
-├── frontend/                        # React + TypeScript web app
-├── requirements.txt
-├── .env.example
-│
-├── app/
-│   ├── api/routes/
-│   │   ├── documents.py             # Upload, list, delete, reprocess
-│   │   ├── search.py                # Semantic, keyword, hybrid search
-│   │   ├── assistant.py             # QA, summarize, compare, sessions
-│   │   ├── ml.py                    # Train, classify, predict
-│   │   └── analytics.py             # Usage statistics
-│   │
-│   ├── core/
-│   │   ├── config.py                # Centralised settings from .env
-│   │   └── logging.py               # Structured logging
-│   │
-│   ├── models/
-│   │   └── schemas.py               # Pydantic request/response models
-│   │
-│   ├── services/
-│   │   ├── document_store.py        # JSON-backed metadata persistence
-│   │   ├── rag_pipeline.py          # Extract → chunk → embed → FAISS index
-│   │   ├── ai_service.py            # Gemini LLM: QA, summary, comparison
-│   │   ├── conversation_memory.py   # Per-session conversation history
-│   │   └── analytics.py             # Query tracking & usage metrics
-│   │
-│   └── ml/
-│       └── classifier.py            # PyTorch model: train, save, predict
-│
-├── data/
-│   ├── uploads/                     # Stored PDF files
-│   ├── indexes/                     # FAISS indexes per document
-│   └── models/                      # Saved PyTorch model + tokenizer
-│
-├── tests/
-│   └── test_api.py                  # Integration tests
-│
-└── sample_docs/                     # Sample PDFs for testing
+React web app  ──/api──▶  FastAPI  ──▶  PostgreSQL: users, documents, passages + vectors, chats
+                             │
+                             ├──▶  FAISS: ranks passages by meaning
+                             ├──▶  BM25: ranks passages by exact words
+                             └──▶  Gemini: creates vectors and writes the answer
 ```
 
----
+**Upload:** extract the text of each page → split it into passages → create a vector for each → save.
 
-## ⚙️ Setup Instructions
+**Ask:** find the 10 best passages → send them to the browser → stream Gemini's answer with `[1]`, `[2]` citations → save the chat.
 
-### 1. Prerequisites
-- Python 3.10 to 3.12
-- Node.js 22 or newer (for the web app)
-- A [Google Gemini API Key](https://aistudio.google.com/app/apikey)
+## Run it
 
-### 2. Install
+You need Python 3.12, Node.js 24 and a [Gemini API key](https://aistudio.google.com/app/apikey).
+
 ```bash
 git clone https://github.com/Riyaj-shaik/AI-Research-Knowledge-Assistant.git
 cd AI-Research-Knowledge-Assistant
-
-python -m venv venv
-source venv/bin/activate        # Windows: venv\Scripts\activate
-
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
+cp .env.example .env             # Then add GEMINI_API_KEY and SECRET_KEY
+uvicorn main:app --port 8000
 ```
 
-### 3. Configure
-```bash
-cp .env.example .env
-# Edit .env — add your GEMINI_API_KEY
-```
+In a second terminal:
 
-### 4. Run
-```bash
-uvicorn main:app --reload --host 0.0.0.0 --port 8000
-```
-
-### 5. Run the web app
-In a second terminal, with the API still running:
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
-Open http://localhost:5173. Vite forwards `/api` requests to the API on port 8000.
-Set `VITE_API_URL` when building if the API is hosted on another address.
 
-### 6. Open API Docs
-- Swagger UI: http://localhost:8000/docs
-- ReDoc: http://localhost:8000/redoc
+Open http://localhost:5173. No database setup is needed: without `DATABASE_URL`, the app uses a local SQLite file.
 
----
-
-## 🔑 Environment Variables
+## Settings
 
 | Variable | Default | Description |
 |---|---|---|
-| `GEMINI_API_KEY` | — | **Required.** Google Gemini API key |
-| `GEMINI_MODEL` | `models/gemini-3.5-flash-lite` | LLM model for generation |
-| `EMBEDDING_MODEL` | `models/gemini-embedding-001` | Embedding model |
-| `CHUNK_SIZE` | `800` | Characters per document chunk |
-| `CHUNK_OVERLAP` | `100` | Overlap between adjacent chunks |
-| `TOP_K_RESULTS` | `10` | Number of chunks retrieved per query |
-| `MAX_FILE_SIZE_MB` | `50` | Maximum PDF upload size |
-| `LOG_LEVEL` | `INFO` | Logging verbosity |
+| `GEMINI_API_KEY` | none | **Required** |
+| `SECRET_KEY` | random | Signs login cookies. Without a fixed value, a restart logs everyone out |
+| `DATABASE_URL` | `sqlite:///data/app.db` | PostgreSQL address when hosted |
+| `COOKIE_SECURE` | `false` | Set to `true` on HTTPS |
+| `GEMINI_MODEL` | `models/gemini-3.5-flash-lite` | Writes the answers |
+| `EMBEDDING_MODEL` | `models/gemini-embedding-001` | Creates the vectors |
+| `CHUNK_SIZE` / `CHUNK_OVERLAP` | `800` / `100` | Passage length and overlap, in characters |
+| `TOP_K_RESULTS` | `10` | Passages used for each answer |
+| `MAX_FILE_SIZE_MB` | `50` | Largest PDF |
+| `MAX_DOCUMENTS_PER_USER` | `20` | Documents per account |
+| `MAX_QUESTIONS_PER_DAY` | `100` | Questions per account per day |
 
----
+## Put it online
 
-## 📡 API Documentation
+The `Dockerfile` builds the web app and the API into one image, served at one address.
+
+1. Create a free PostgreSQL database, for example on [Neon](https://neon.tech), and copy its address.
+2. On [Render](https://render.com), choose **New → Web Service**, select this repository, then **Docker** and the free plan.
+3. Add `GEMINI_API_KEY`, `DATABASE_URL`, a random `SECRET_KEY` and `COOKIE_SECURE=true`.
+
+`render.yaml` has the same settings for Render Blueprints.
+
+## API
+
+All routes need a login except register, log in, log out, demo and the health check. Interactive docs: http://localhost:8000/docs
+
+### Accounts
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/auth/register` | Create an account |
+| `POST` | `/auth/login` | Log in |
+| `POST` | `/auth/demo` | Temporary account with a sample PDF |
+| `POST` | `/auth/logout` | Log out |
+| `GET` | `/auth/me` | Who is logged in |
 
 ### Document Management
 
 | Method | Endpoint | Description |
 |---|---|---|
 | `POST` | `/documents/upload` | Upload a PDF document |
-| `GET` | `/documents/` | List all documents |
+| `GET` | `/documents/` | List your documents |
 | `GET` | `/documents/{doc_id}` | Get document details |
 | `GET` | `/documents/{doc_id}/file` | Open the original PDF |
 | `DELETE` | `/documents/{doc_id}` | Delete a document |
@@ -177,68 +127,33 @@ Set `VITE_API_URL` when building if the API is hosted on another address.
 
 | Method | Endpoint | Description |
 |---|---|---|
-| `GET` | `/analytics/` | Get usage statistics |
+| `GET` | `/analytics/` | Statistics about your documents and questions |
 
----
-
-## 🧪 Running Tests
+## Tests
 
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest tests/ -v
-
-cd frontend
-npm test
+python -m pytest tests -q
+cd frontend && npm test
 ```
 
----
+GitHub Actions runs them on every push, with PostgreSQL, and checks that the Docker image starts within 512 MB of memory.
 
-## 🔧 Design Decisions
+`python -m evaluation.run` scores each search mode on 50 questions about 5 fictional policy PDFs.
 
-### Chunking Strategy
-- **RecursiveCharacterTextSplitter** with `chunk_size=800`, `chunk_overlap=100`
-- Splits on paragraph → sentence → word boundaries to preserve semantic coherence
-- Overlap prevents critical context being split across chunk boundaries
+## Design decisions
 
-### Vector Search
-- **FAISS IndexFlatIP** with L2-normalized vectors = cosine similarity
-- One FAISS index per document for efficient per-document and cross-document search
-- Hybrid search combines semantic (70%) + keyword (30%) scores
+- **The PDFs and vectors are in the database.** Free hosting deletes local files on every restart. FAISS indexes are built in memory from the saved vectors for each question, which is fast for a few documents per user but would need a vector database such as pgvector for large collections.
+- **The login token is in an HttpOnly cookie**, not in local storage, so page scripts cannot read it. The PDF viewer also sends it automatically.
+- **Every document query includes the owner.** Another user's document returns 404, the same as a missing one.
+- **Sources are sent before the first word of an answer**, so citations work while it is still being written.
+- **A chat turn is saved only when the answer is complete.**
+- **Each passage is embedded with its document title.** Without it, a name at the top of a resume ranked last for "what is the name of the person?".
+- **Search combines meaning (70%) and exact words (30%).** If the embedding service is down, exact words alone are used.
 
-### Search Mode Selection
-- **Semantic**: Best for conceptual queries ("explain the methodology")
-- **Keyword**: Best for exact term lookup ("find mentions of BERT")
-- **Hybrid**: Best general-purpose option
+## Limitations
 
-### Streaming Answers
-- The numbered sources are sent before the first word, so citations work while the answer is still being written
-- The model cites `[1]`, `[2]`; the web app links a number only if that source was really sent
-- A turn is saved to memory only if the full answer was produced
-
-### PyTorch Classifier
-- Average of word embeddings (`EmbeddingBag`, ignoring padding) → Dense(128) → Dense(64) → Softmax
-- One example per category is held out for validation
-- Trained on domain-representative synthetic data per category
-- Automatically classifies documents on upload once trained
-
-### Conversation Memory
-- In-memory per-session store (last 20 turns)
-- Last 6 turns injected into LLM context for multi-turn QA
-
----
-
-## ⚠️ Limitations
-- Free Gemini API tier has rate limits — large documents may slow indexing
-- Conversation memory resets on server restart (no persistent session DB)
-- The classifier learns from 43 short hand-written examples, so treat its categories as a demo until it is trained on real labeled documents
-- PDF text extraction may struggle with scanned/image-based PDFs
-
----
-
-## 🚀 Future Improvements
-- PostgreSQL/SQLite for persistent document metadata
-- Redis for session memory persistence
-- OCR support for scanned PDFs (Tesseract)
-- Docker + docker-compose for containerized deployment
-- BM25 + vector hybrid retrieval with reranking
-- Multi-user authentication with JWT
+- Scanned PDFs have no text to read, so they fail to index.
+- There is no email verification or password reset.
+- The free Gemini tier allows 100 passages a minute, so long documents take a while to index.
+- The PyTorch topic classifier learns from 43 short examples, so treat its categories as a demo.

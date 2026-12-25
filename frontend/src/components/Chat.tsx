@@ -7,6 +7,8 @@ import { Welcome } from './Welcome'
 interface Props {
   messages: Message[]
   streaming: boolean
+  account: string
+  onLogOut: () => void
   /** How many documents will be searched. */
   activeCount: number
   onAsk: (question: string) => void
@@ -15,7 +17,7 @@ interface Props {
   onOpenSource: (source: Source) => void
 }
 
-export function Chat({ messages, streaming, activeCount, onAsk, onStop, onReset, onOpenSource }: Props) {
+export function Chat({ messages, streaming, account, onLogOut, activeCount, onAsk, onStop, onReset, onOpenSource }: Props) {
   const [draft, setDraft] = useState('')
   const end = useRef<HTMLDivElement>(null)
   const canAsk = activeCount > 0 && !streaming && draft.trim() !== ''
@@ -40,6 +42,10 @@ export function Chat({ messages, streaming, activeCount, onAsk, onStop, onReset,
           </button>
         )}
         <ThemeToggle />
+        <span className="hidden max-w-48 truncate text-muted sm:block" title={account}>{account}</span>
+        <button type="button" onClick={onLogOut} className="min-h-11 rounded-lg px-3 font-semibold hover:bg-ink/10">
+          Log out
+        </button>
       </header>
 
       <div className="flex-1 overflow-x-clip overflow-y-auto px-4 lg:px-10">
