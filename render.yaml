@@ -3,6 +3,7 @@ services:
     name: ai-research-assistant
     runtime: docker
     plan: free
+    region: singapore # Same region as the database
     healthCheckPath: /api/health
     envVars:
       - key: GEMINI_API_KEY
