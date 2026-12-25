@@ -5,6 +5,8 @@ Some builds of the two libraries abort Python when used together.
 
 from types import SimpleNamespace
 
+import httpx
+import pytest
 import torch
 from google.genai.errors import APIError
 
@@ -47,13 +49,17 @@ def test_hybrid_lifts_an_exact_match_and_keeps_similarity(monkeypatch):
     assert results[0]["similarity"] == 0.50
 
 
-def test_indexing_waits_when_the_embedding_limit_is_reached(monkeypatch):
+@pytest.mark.parametrize("problem", [
+    APIError(429, {"error": {"message": "limit"}}),
+    httpx.ConnectError("getaddrinfo failed"),
+])
+def test_indexing_retries_after_a_temporary_problem(monkeypatch, problem):
     calls = []
 
     def embed_content(**kwargs):
         calls.append(kwargs)
         if len(calls) == 1:
-            raise APIError(429, {"error": {"message": "limit"}})
+            raise problem
         return SimpleNamespace(embeddings=[SimpleNamespace(values=[1.0]) for _ in kwargs["contents"]])
 
     monkeypatch.setattr(module.rag_pipeline, "client", SimpleNamespace(models=SimpleNamespace(embed_content=embed_content)))

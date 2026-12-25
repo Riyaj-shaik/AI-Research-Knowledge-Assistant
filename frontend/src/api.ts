@@ -64,6 +64,10 @@ export async function deleteDocument(docId: string): Promise<void> {
   await request(`/documents/${docId}`, { method: 'DELETE' })
 }
 
+export async function retryDocument(docId: string): Promise<void> {
+  await request(`/documents/${docId}/reprocess`, { method: 'POST' })
+}
+
 export async function clearSession(sessionId: string): Promise<void> {
   await request(`/assistant/session/${sessionId}`, { method: 'DELETE' })
 }

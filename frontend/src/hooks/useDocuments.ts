@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { deleteDocument, listDocuments, uploadDocument } from '../api'
+import { deleteDocument, listDocuments, retryDocument, uploadDocument } from '../api'
 import type { DocumentInfo } from '../types'
 
 const POLL_MS = 1500
@@ -45,15 +45,18 @@ export function useDocuments() {
     }
   }
 
-  const remove = async (docId: string) => {
+  const change = async (action: (docId: string) => Promise<void>, docId: string) => {
     setError(null)
     try {
-      await deleteDocument(docId)
+      await action(docId)
     } catch (e) {
       setError(message(e))
     }
     await refresh()
   }
 
-  return { documents, loading, uploading, error, upload, remove }
+  const remove = (docId: string) => change(deleteDocument, docId)
+  const retry = (docId: string) => change(retryDocument, docId)
+
+  return { documents, loading, uploading, error, upload, remove, retry }
 }

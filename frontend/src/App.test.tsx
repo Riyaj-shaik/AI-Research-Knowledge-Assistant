@@ -129,3 +129,10 @@ test('returns to the login screen when the login has expired', async () => {
   render(<App />)
   expect(await screen.findByRole('button', { name: 'Try the demo' })).toBeInTheDocument()
 })
+
+test('a failed document can be tried again without uploading it', async () => {
+  const api = mockApi([{ ...doc, processing_status: 'failed' }])
+  render(<App />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Try again with lease.pdf' }))
+  expect(api.mock.calls.some(([url, init]) => url === '/api/documents/d1/reprocess' && init?.method === 'POST')).toBe(true)
+})

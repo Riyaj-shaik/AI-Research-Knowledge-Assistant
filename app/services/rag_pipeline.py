@@ -10,6 +10,7 @@ import numpy as np
 from typing import List, Dict, Optional
 
 import faiss
+import httpx
 from pypdf import PdfReader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from google import genai
@@ -25,6 +26,7 @@ from app.services.bm25 import bm25_scores
 EMBED_BATCH = 25
 EMBED_ATTEMPTS = 5
 EMBED_WAIT_SECONDS = 20
+RETRY_WAIT_SECONDS = 4
 SEMANTIC_WEIGHT = 0.7
 
 
@@ -85,7 +87,7 @@ class RAGPipeline:
     # ── Embedding ─────────────────────────────────────────────────────────────
 
     def _embed(self, texts: List[str], task_type: str) -> List[List[float]]:
-        """Embed up to EMBED_BATCH texts, waiting when the per-minute limit is reached."""
+        """Embed up to EMBED_BATCH texts, waiting out usage limits and short connection problems."""
         for attempt in range(EMBED_ATTEMPTS):
             try:
                 response = self.client.models.embed_content(
@@ -94,11 +96,14 @@ class RAGPipeline:
                     config=types.EmbedContentConfig(task_type=task_type),
                 )
                 return [e.values for e in response.embeddings]
-            except APIError as e:
-                if e.code != 429 or attempt == EMBED_ATTEMPTS - 1:
+            except (APIError, httpx.TransportError) as e:
+                code = e.code if isinstance(e, APIError) else None
+                temporary = code in (None, 429, 500, 503, 504)  # None: no connection
+                if not temporary or attempt == EMBED_ATTEMPTS - 1:
                     raise
-                logger.warning(f"Embedding limit reached, waiting {EMBED_WAIT_SECONDS}s")
-                time.sleep(EMBED_WAIT_SECONDS)
+                wait = EMBED_WAIT_SECONDS if code == 429 else RETRY_WAIT_SECONDS
+                logger.warning(f"Embedding failed ({code or 'no connection'}), trying again in {wait}s")
+                time.sleep(wait)
 
     def get_embedding(self, text: str) -> List[float]:
         """Embed a question. Fails at once on a limit, so that search can use keywords instead."""

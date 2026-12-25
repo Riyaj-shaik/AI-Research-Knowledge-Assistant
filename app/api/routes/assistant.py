@@ -4,6 +4,7 @@ assistant.py - AI assistant endpoints: QA, comparison, summarization, conversati
 
 import json
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from google.genai.errors import APIError
@@ -134,6 +135,8 @@ def _sse(event: str, data) -> str:
 
 def _explain(error: Exception) -> str:
     """A message the user can act on. Full details stay in the server log."""
+    if isinstance(error, httpx.TransportError):
+        return "Cannot reach Gemini. Check the internet connection and try again."
     code = error.code if isinstance(error, APIError) else None
     if code == 429:
         return "The Gemini usage limit has been reached. Wait a minute and try again."

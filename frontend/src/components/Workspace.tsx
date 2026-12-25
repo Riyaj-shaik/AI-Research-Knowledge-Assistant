@@ -9,7 +9,7 @@ import type { Source, User } from '../types'
 
 /** Everything a logged-in user sees. */
 export function Workspace({ user, onLogOut }: { user: User; onLogOut: () => void }) {
-  const { documents, loading, uploading, error, upload, remove } = useDocuments()
+  const { documents, loading, uploading, error, upload, remove, retry } = useDocuments()
   const chat = useChat(user.id)
   const [excluded, setExcluded] = useState<Set<string>>(new Set())
   const [openSource, setOpenSource] = useState<Source | null>(null)
@@ -43,6 +43,7 @@ export function Workspace({ user, onLogOut }: { user: User; onLogOut: () => void
         onToggle={toggle}
         onUpload={(files) => void upload(files)}
         onRemove={removeDocument}
+        onRetry={(docId) => void retry(docId)}
       />
       <Chat
         messages={chat.messages}
