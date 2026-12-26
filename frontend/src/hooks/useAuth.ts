@@ -12,13 +12,14 @@ export function useAuth() {
       .then(setUser)
       .catch((e: Error) => { setError(e.message); setUser(null) })
     // Sent by api.ts when the server says that the login has expired.
-    const onLoggedOut = () => setUser(null)
+    const onLoggedOut = () => { setError(null); setUser(null) }
     window.addEventListener(LOGGED_OUT, onLoggedOut)
     return () => window.removeEventListener(LOGGED_OUT, onLoggedOut)
   }, [])
 
   const leave = useCallback(() => {
-    logOut().then(() => setUser(null)).catch((e: Error) => setError(e.message))
+    setError(null)
+    logOut().then(() => setUser(null)).catch((e: Error) => setError(`You are still logged in. ${e.message}`))
   }, [])
 
   return { user, setUser, leave, error }

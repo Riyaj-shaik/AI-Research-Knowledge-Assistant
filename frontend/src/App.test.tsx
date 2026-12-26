@@ -136,3 +136,18 @@ test('a failed document can be tried again without uploading it', async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'Try again with lease.pdf' }))
   expect(api.mock.calls.some(([url, init]) => url === '/api/documents/d1/reprocess' && init?.method === 'POST')).toBe(true)
 })
+
+test('says so when logging out fails, and logs out on the next try', async () => {
+  let attempts = 0
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/auth/me')) return Response.json(user)
+    if (url.endsWith('/auth/logout') && ++attempts === 1) throw new TypeError('Failed to fetch')
+    return Response.json({ documents: [doc], history: [] })
+  }))
+  render(<App />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Log out' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('You are still logged in.')
+  await userEvent.click(screen.getByRole('button', { name: 'Log out' }))
+  expect(await screen.findByRole('button', { name: 'Try the demo' })).toBeInTheDocument()
+  expect(screen.queryByText(/still logged in/)).not.toBeInTheDocument()
+})
