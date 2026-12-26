@@ -9,6 +9,8 @@ interface Props {
   streaming: boolean
   account: string
   onLogOut: () => void
+  /** Shown when logging out fails. */
+  notice: string | null
   /** How many documents will be searched. */
   activeCount: number
   onAsk: (question: string) => void
@@ -17,7 +19,7 @@ interface Props {
   onOpenSource: (source: Source) => void
 }
 
-export function Chat({ messages, streaming, account, onLogOut, activeCount, onAsk, onStop, onReset, onOpenSource }: Props) {
+export function Chat({ messages, streaming, account, onLogOut, notice, activeCount, onAsk, onStop, onReset, onOpenSource }: Props) {
   const [draft, setDraft] = useState('')
   const end = useRef<HTMLDivElement>(null)
   const canAsk = activeCount > 0 && !streaming && draft.trim() !== ''
@@ -47,6 +49,7 @@ export function Chat({ messages, streaming, account, onLogOut, activeCount, onAs
           Log out
         </button>
       </header>
+      {notice && <p role="alert" className="px-4 text-right font-semibold text-danger lg:px-8">{notice}</p>}
 
       <div className="flex-1 overflow-x-clip overflow-y-auto px-4 lg:px-10">
         {messages.length === 0 ? (

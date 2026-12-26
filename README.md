@@ -156,4 +156,4 @@ GitHub Actions runs them on every push, with PostgreSQL, and checks that the Doc
 - Scanned PDFs have no text to read, so they fail to index.
 - There is no email verification or password reset.
 - The free Gemini tier allows 100 passages a minute, so long documents take a while to index.
-- The PyTorch topic classifier learns from 43 short examples, so treat its categories as a demo.
+- The PyTorch topic classifier learns from 44 short examples, so treat its categories as a demo.

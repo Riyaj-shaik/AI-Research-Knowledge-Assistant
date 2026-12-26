@@ -8,7 +8,7 @@ import { useFileDrop } from '../hooks/useFileDrop'
 import type { Source, User } from '../types'
 
 /** Everything a logged-in user sees. */
-export function Workspace({ user, onLogOut }: { user: User; onLogOut: () => void }) {
+export function Workspace({ user, onLogOut, notice }: { user: User; onLogOut: () => void; notice: string | null }) {
   const { documents, loading, uploading, error, upload, remove, retry } = useDocuments()
   const chat = useChat(user.id)
   const [excluded, setExcluded] = useState<Set<string>>(new Set())
@@ -50,6 +50,7 @@ export function Workspace({ user, onLogOut }: { user: User; onLogOut: () => void
         streaming={chat.streaming}
         account={user.is_demo ? 'Demo' : user.email}
         onLogOut={onLogOut}
+        notice={notice}
         activeCount={activeIds.length}
         onAsk={(question) => void chat.ask(question, activeIds)}
         onStop={chat.stop}

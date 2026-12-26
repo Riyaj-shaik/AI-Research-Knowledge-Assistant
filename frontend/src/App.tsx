@@ -7,5 +7,5 @@ export default function App() {
   if (user === undefined) return null
   if (user === null) return <Login onLogin={setUser} notice={error} />
   // The key gives each user a fresh workspace, so nothing is left from the previous one.
-  return <Workspace key={user.id} user={user} onLogOut={leave} />
+  return <Workspace key={user.id} user={user} onLogOut={leave} notice={error} />
 }
